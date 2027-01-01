@@ -75,10 +75,15 @@ function content_page(string $method): never {
         switch(post_text('op')){
             case 'appearance':
                 save_setting('theme',post_text('theme')==='dark'?'dark':'light');
-                save_setting('banner',field('banner',160));save_setting('search_verify',field('verify',200,false));break;
+                save_setting('banner',field('banner',160));break;
             case 'article':
                 sql('INSERT INTO articles(title,body) VALUES(?,?)',[field('title',180),field('body',30000)]);break;
-            case 'delete':sql('DELETE FROM articles WHERE id=?',[num('id',1)]);break;
+            case 'delete':
+                $id=num('id',1);
+                db()->beginTransaction();
+                sql('DELETE FROM articles WHERE id=?',[$id]);
+                sql('DELETE FROM site_settings WHERE setting_key IN (?,?)',['article_title_'.$id,'article_desc_'.$id]);
+                db()->commit();break;
             case 'seo':
                 $id=num('id',1);db()->beginTransaction();
                 if(!sql('UPDATE products SET seo_title=?,seo_description=? WHERE id=?',[field('title',150,false),field('description',500,false),$id])->rowCount()) fail();
@@ -89,12 +94,12 @@ function content_page(string $method): never {
         go('/manage/content');
     }
     $s=card('ظاهر و جست‌وجو',form('/manage/content',op('appearance').input('banner','تیتر بنر',setting('banner','تأمین تجهیزات پزشکی برای مراکز درمانی')).
-        select_box('theme',['light'=>'روشن','dark'=>'تاریک'],setting('theme')).input('verify','کد تأیید Search Console',setting('search_verify'),'text',''),'ذخیره'));
+        select_box('theme',['light'=>'روشن','dark'=>'تاریک'],setting('theme')),'ذخیره'));
     $s.=card('مقاله جدید',form('/manage/content',op('article').input('title','عنوان').'<textarea name="body" required placeholder="متن مقاله"></textarea>','انتشار'));
     foreach(sql('SELECT id,title FROM articles ORDER BY id DESC') as $a) $s.=form('/manage/content',op('delete').e($a['title']).' ','حذف مطلب',$a['id']);
     foreach(sql('SELECT id,name,seo_title,seo_description FROM products ORDER BY id DESC') as $p)
         $s.='<details class="card"><summary>'.e($p['name']).'</summary>'.form('/manage/content',op('seo').input('title','عنوان سئو',$p['seo_title'],'text','').input('description','توضیحات سئو',$p['seo_description'],'text','').input('file','تصویر محصول تا ۲ مگابایت','','file','accept="image/png,image/jpeg,image/webp"'),'ذخیره',$p['id']).'</details>';
-    panel('ظاهر، مجله و سئو',$s);
+    panel('محتوا و ظاهر','<a href="/manage/seo">تنظیمات سئو و وضعیت اینماد</a>'.$s);
 }
 function services_page(string $method): never {
     if($method==='POST'){

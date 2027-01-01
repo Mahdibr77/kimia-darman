@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function op(string $name): string { return input('op','',$name,'hidden'); }
 function navigation(): string {
-    $links=['/management'=>'مدیریت','/manage/reports'=>'تحلیل فروش','/manage/inventory'=>'انبار','/manage/pricing'=>'قیمت‌گذاری','/manage/sales'=>'ارسال','/manage/support'=>'تیکت','/manage/finance'=>'مالی','/manage/content'=>'محتوا و سئو','/manage/services'=>'اتصالات و دستیار','/manage/operations'=>'سلامت','/manage/security'=>'دسترسی'];
+    $links=['/management'=>'مدیریت','/manage/reports'=>'تحلیل فروش','/manage/inventory'=>'انبار','/manage/pricing'=>'قیمت‌گذاری','/manage/sales'=>'ارسال','/manage/support'=>'تیکت','/manage/finance'=>'مالی','/manage/content'=>'محتوا و ظاهر','/manage/seo'=>'سئوی سایت','/manage/services'=>'اتصالات و دستیار','/manage/operations'=>'سلامت','/manage/security'=>'دسترسی'];
     $role=$_SESSION['admin_role'];
     $s='<nav class="panel">';
     foreach($links as $url=>$label){

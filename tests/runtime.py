@@ -1,6 +1,8 @@
 """End-to-end checks against the disposable Compose stack in CI."""
 from concurrent.futures import ThreadPoolExecutor
 import io
+import json
+import xml.etree.ElementTree as ET
 import zipfile
 import os
 import re
@@ -25,6 +27,7 @@ class StoreTest(unittest.TestCase):
         try:
             conn.request("GET" if fields is None else "POST", path, body, headers)
             response = conn.getresponse()
+            self.headers = response.headers
             html = response.read().decode()
             for key, value in response.getheaders():
                 if key.lower() == "set-cookie":
@@ -237,6 +240,72 @@ class StoreTest(unittest.TestCase):
         buyer.request("/gateway", gateway | {"action": "verify"}, status=409)
         self.assertIn("payment_a:local-receipt", self.request("/manage/export"))
         print("Isolated adapter checkout, duplicate verification and draft review passed")
+
+
+        self.seo_checks(admin, pid)
+
+    def seo_checks(self, admin, pid):
+        origin = "https://shop.example.com"
+        visitor = StoreTest()
+        visitor.setUp()
+        visitor.request("/manage/seo", status=403)
+        dashboard = self.request("/manage/seo")
+        self.assertIn("وضعیت اینماد", dashboard)
+        self.assertNotIn("نماد تأییدشده", visitor.request("/"))
+        self.request("/manage/seo", admin | {"op": "home", "title": "فروش تجهیزات",
+                     "description": "معرفی فروشگاه", "verify": "test_code"}, redirect="/manage/seo")
+        self.request("/admin/category", admin | {"name": "مراقبت", "slug": "care", "parent_id": ""}, redirect="/admin")
+        self.request("/manage/seo", admin | {"op": "category", "id": 1, "title": "گروه مراقبت",
+                     "description": "شرح دسته"}, redirect="/manage/seo")
+        self.request("/manage/seo", admin | {"op": "product", "id": pid, "title": "عنوان سفارشی",
+                     "description": "اطلاعات محصول", "body": "شرح کالا", "category_id": 1}, redirect="/manage/seo")
+        self.request("/manage/content", admin | {"op": "article", "title": "خبر فروشگاه",
+                     "body": "متن آزمایشی"}, redirect="/manage/content")
+        self.request("/manage/seo", admin | {"op": "article", "id": 1,
+                     "title": "عنوان مجله", "description": "خلاصه مجله"}, redirect="/manage/seo")
+
+        def metadata(path, canonical):
+            html = visitor.request(path)
+            self.assertEqual([origin + canonical], re.findall(r'<link rel="canonical" href="([^"]+)"', html))
+            self.assertIn('property="og:url" content="' + origin + canonical + '"', html)
+            self.assertIn('name="twitter:card"', html)
+            self.assertNotIn("noindex", html)
+            schemas = [json.loads(raw) for raw in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html)]
+            return html, {x["@type"]: x for x in schemas}
+
+        home, data = metadata("/?utm_source=campaign", "/")
+        self.assertIn('name="google-site-verification" content="test_code"', home)
+        self.assertIn("WebSite", data)
+        self.assertIn("Organization", data)
+        self.assertIn('href="/category/care"', home)
+        product = "/product?id=" + pid
+        html, data = metadata(product + "&ref=campaign", product)
+        self.assertIn("<title>عنوان سفارشی | کیمیا درمان</title>", html)
+        self.assertEqual(data["Product"]["offers"]["price"], 1000)
+        self.assertEqual(data["Product"]["offers"]["availability"], "https://schema.org/OutOfStock")
+        self.assertEqual(data["BreadcrumbList"]["itemListElement"][1]["item"], origin + "/category/care")
+        category, data = metadata("/category/care", "/category/care")
+        self.assertIn("گروه مراقبت", category)
+        self.assertEqual(data["ItemList"]["itemListElement"][0]["url"], origin + product)
+        article, data = metadata("/articles?id=1", "/articles?id=1")
+        self.assertIn("عنوان مجله", article)
+        self.assertEqual(data["Article"]["description"], "خلاصه مجله")
+        for path in ("/cart", "/account", "/compare", "/management/login", "/?q=test-item"):
+            self.assertIn("noindex", visitor.request(path))
+            self.assertIn("noindex", visitor.headers["X-Robots-Tag"])
+        for path in ("/?page=2", "/articles?id=abc", "/product?id[]=1", "/category/missing", "/sitemap-20.xml"):
+            self.assertIn("noindex", visitor.request(path, status=404))
+        self.assertIn("Sitemap: " + origin + "/sitemap.xml", visitor.request("/robots.txt"))
+        def urls():
+            root = ET.fromstring(visitor.request("/sitemap.xml"))
+            return {el.text for el in root.findall("{*}url/{*}loc")}
+        self.assertEqual(urls(), {origin + x for x in ("/", "/articles", "/articles?id=1", "/category/care", product)})
+        self.request("/admin/product-toggle", admin | {"id": pid, "active": "0"}, redirect="/admin")
+        self.assertNotIn(origin + product, urls())
+        self.assertNotIn(origin + "/category/care", urls())
+        visitor.request(product, status=404)
+        self.request("/admin/product-toggle", admin | {"id": pid, "active": "1"}, redirect="/admin")
+        print("SEO metadata, public pages, sitemap, canonical URLs, privacy and dashboard checks passed")
 
 
 if __name__ == "__main__":

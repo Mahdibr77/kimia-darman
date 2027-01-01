@@ -1,30 +1,22 @@
 <?php
 declare(strict_types=1);
 
-function origin(): string {
-    $domain=(string)getenv('DOMAIN');
-    return 'https://'.(preg_match('/^[a-z0-9.-]+$/iD',$domain)?$domain:'localhost');
-}
 function show_page(string $title,string $body): never {
-    global $meta;
-    $description=$meta['description']??'فروشگاه کیمیا درمان، فروش عمده و خرده محصولات پزشکی';
-    $verify=setting('search_verify');
     $theme=setting('theme','light')==='dark'?'dark':'light';
     $cart=array_sum($_SESSION['cart']??[]);
-    echo '<!doctype html><html lang="fa" dir="rtl" data-theme="'.$theme.'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کیمیا درمان</title>'.
-        '<meta name="description" content="'.e($description).'">'.($verify?'<meta name="google-site-verification" content="'.e($verify).'">':'').
+    echo '<!doctype html><html lang="fa" dir="rtl" data-theme="'.$theme.'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'.layout_meta($title).
         '<link rel="stylesheet" href="/shop.css"><script defer src="/shop.js"></script></head><body>'.
         '<div class="strip">کیمیا درمان • ارائه خدمات به سراسر کشور • پشتیبانی ۲۴ ساعته</div><header><a class="brand" href="/"><span>✚</span> کیمیا درمان</a>'.
         '<nav><a href="/">فروشگاه</a><a href="/account">حساب من</a><a href="/articles">مجله</a><a href="/compare">مقایسه</a><a href="/cart">سبد خرید ('.$cart.')</a><button id="theme" aria-label="تغییر حالت روشن یا تاریک">◐</button></nav></header>'.
         '<main><h1>'.e($title).'</h1>'.$body.'</main><footer>کیمیا درمان'.social_links().'</footer></body></html>';
     exit;
 }
-function product_tile(array $p,array $c): string {
+function product_tile(array $p,array $c,bool $detail=false): string {
     $id=(int)$p['id'];
     $price=unit_price($p,1,$c);
-    $picture=$p['picture']?'<img loading="lazy" src="/image?id='.$id.'" alt="'.e($p['name']).'">':'';
+    $picture=$p['picture']?'<img '.($detail?'fetchpriority="high"':'loading="lazy"').' decoding="async" src="/image?id='.$id.'" alt="'.e($p['name']).'">':'';
     return '<article class="card tile">'.$picture.'<small>'.e($p['category']).'</small><h2><a href="/product?id='.$id.'">'.e($p['name']).'</a></h2>'.
-        '<p>'.e($p['description']).'</p><small>موجودی '.$p['available'].' '.e($p['unit']).'</small><b class="price">'.number_format($price).' ریال</b>'.
+        '<p>'.e($detail?$p['description']:excerpt($p['description'],130)).'</p><small>موجودی '.$p['available'].' '.e($p['unit']).'</small><b class="price">'.number_format($price).' ریال</b>'.
         ($p['available']>0?form('/cart',input('qty','تعداد',1,'number','min="1" max="'.min(100000,$p['available']).'" required'),'افزودن به سبد',$id):'<strong>ناموجود</strong>').
         '<div class="actions">'.form('/compare','','مقایسه',$id).form('/account/watch','','پیگیری قیمت',$id).'</div></article>';
 }
@@ -32,50 +24,29 @@ function normalized(string $s): string {
     return strtolower(strtr(trim($s),['ي'=>'ی','ك'=>'ک','‌'=>' ','أ'=>'ا','ۀ'=>'ه']));
 }
 function store_routes(string $path,string $method): void {
-    global $meta;
-    $id=(int)($_GET['id']??0);
+    $id=in_array($path,['/product','/image','/manage/document','/invoice','/manage/label','/payment-return'],true)?public_id():0;
     $c=customer();
-    if($path==='/sitemap.xml'){
-        header('Content-Type: application/xml; charset=utf-8');
-        echo '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-        foreach(['/', '/articles'] as $url) echo '<url><loc>'.origin().$url.'</loc></url>';
-        foreach(sql("SELECT '/product?id='||id AS path FROM products WHERE active UNION ALL SELECT '/articles?id='||id FROM articles") as $r)
-            echo '<url><loc>'.origin().$r['path'].'</loc></url>';
-        echo '</urlset>';exit;
-    }
-    if($path==='/robots.txt'){
-        header('Content-Type: text/plain');echo "User-agent: *\nDisallow: /admin\nDisallow: /manage\nDisallow: /account\nSitemap: ".origin()."/sitemap.xml\n";exit;
-    }
-    if($path==='/articles'){
-        $s='';
-        foreach(sql('SELECT * FROM articles WHERE id=? OR ?=0 ORDER BY id DESC LIMIT 40',[$id,$id]) as $a)
-            $s.=card($a['title'],nl2br(e($a['body'])).'<p><a href="/articles?id='.$a['id'].'">پیوند مطلب</a></p>');
-        if(!$s && $id) fail('مطلب یافت نشد.',404);
-        page('مجله کیمیا درمان',$s?:'هنوز مطلبی منتشر نشده است.');
-    }
+    if($path==='/robots.txt' || preg_match('~^/sitemap(?:-[0-9]+)?\\.xml$~',$path)) site_map($path);
+    if($path==='/articles') article_pages();
+    if(preg_match('~^/category/([a-z0-9-]+)$~D',$path,$match)) category_page($match[1],$c);
     if($path==='/image' || $path==='/manage/document'){
         $doc=$path==='/manage/document';
         $file=row('SELECT * FROM files WHERE kind=? AND owner_id=?',[$doc?'document':'image',$id]);
-        if(!$file) fail('فایل یافت نشد.',404);
+        if(!$file || (!$doc && !val('SELECT id FROM products WHERE id=? AND active',[$id]))) fail('فایل یافت نشد.',404);
         if($doc) header('Content-Disposition: attachment; filename="document-'.(int)$id.'.'.($file['mime']==='application/pdf'?'pdf':'img').'"');
         header('Content-Type: '.$file['mime']);echo base64_decode($file['content']);exit;
     }
     if($path==='/product'){
         $p=row('SELECT * FROM catalog WHERE id=? AND active',[$id]);
         if(!$p) fail('محصول یافت نشد.',404);
-        $meta['description']=$p['seo_description']?:$p['description'];
-        $data=['@context'=>'https://schema.org','@type'=>'Product','name'=>$p['name'],'description'=>$p['description'],'sku'=>$p['sku'],
-            'offers'=>['@type'=>'Offer','url'=>origin().'/product?id='.$id,'priceCurrency'=>'IRR','price'=>unit_price($p,1,[]),
-                'availability'=>'https://schema.org/'.($p['available']?'InStock':'OutOfStock')]];
-        if($p['picture']) $data['image']=origin().'/image?id='.$id;
-        $s='<script type="application/ld+json">'.json_encode($data,JSON_HEX_TAG).'</script>'.product_tile($p,$c);
+        $s=public_product($p,$c);
         if($p['uid']) $s.='<p>شناسه ثبت‌شده محصول '.e($p['uid']).'</p>';
         if(($c['wholesale_status']??'')==='approved'){
             $s.=report('قیمت عمده برحسب تعداد',['از تعداد','قیمت واحد به ریال'],sql('SELECT minimum,GREATEST(price,?::bigint) FROM rates WHERE product_id=? AND (customer_id IS NULL OR customer_id=?) ORDER BY minimum',[floor_price($p),$id,$c['id']]));
         }
         $s.='<h2>محصولات مرتبط</h2><div class="grid">';
         foreach(sql('SELECT * FROM catalog WHERE active AND id<>? AND category=? ORDER BY id DESC LIMIT 3',[$id,$p['category']]) as $other) $s.=product_tile($other,$c);
-        page($p['seo_title']?:$p['name'],$s.'</div>');
+        page($p['name'],$s.'</div>');
     }
     if($path==='/compare'){
         if($method==='POST'){
@@ -95,9 +66,11 @@ function store_routes(string $path,string $method): void {
     if($path==='/' && $method==='GET'){
         $q=is_string($_GET['q']??null)?normalized($_GET['q']):'';
         $s='<section class="hero"><div><small>خرید سازمانی</small><h2>'.e(setting('banner','تأمین تجهیزات پزشکی برای مراکز درمانی')).'</h2></div><a class="btn" href="/account">ورود به بخش خرید عمده ←</a></section>'.
-            '<form class="search" action="/"><input aria-label="جست‌وجو" type="search" name="q" value="'.e($q).'" placeholder="نام، دسته‌بندی یا بارکد محصول"><button>جست‌وجو</button></form><div class="grid">';
-        $page=max(1,min(100000,(int)($_GET['page']??1)));
+            '<form class="search" action="/"><input aria-label="جست‌وجو" type="search" name="q" value="'.e($q).'" placeholder="نام، دسته‌بندی یا بارکد محصول"><button>جست‌وجو</button></form>'.category_nav().'<div class="grid">';
+        $page=listing_page();
         $rows=sql("SELECT * FROM catalog WHERE active AND strpos(lower(translate(concat_ws(' ',name,sku,category),'يکك‌أۀ','یکک اه')),?)>0 ORDER BY id DESC LIMIT 25 OFFSET ?",[$q,($page-1)*24])->fetchAll();
+        if(!$rows && $page>1) fail('صفحه یافت نشد.',404);
+        if($q==='') seo_listing('/',$page,setting('home_title')?:'فروشگاه کیمیا درمان',setting('home_desc')?:STORE_DESCRIPTION,array_slice($rows,0,24),'/product?id=');
         if(!$rows && $q!=='' && strlen($q)<80){
             foreach(sql('SELECT name FROM products WHERE active ORDER BY id DESC LIMIT 500') as $r){
                 if(levenshtein($q,normalized($r['name']))<=2) $s.='<a href="/?q='.urlencode($r['name']).'">منظورتان '.e($r['name']).' بود؟</a>';
@@ -106,8 +79,7 @@ function store_routes(string $path,string $method): void {
         foreach(array_slice($rows,0,24) as $p) $s.=product_tile($p,$c);
         $s.='</div>';
         if(!$rows) $s.=card('محصولی یافت نشد','عبارت دیگری جست‌وجو کنید.');
-        if($page>1) $s.='<a href="/?q='.urlencode($q).'&amp;page='.($page-1).'">قبلی</a> ';
-        if(count($rows)>24) $s.='<a href="/?q='.urlencode($q).'&amp;page='.($page+1).'">بعدی</a>';
+        $s.=pagination($q===''?'/':'/?q='.rawurlencode($q),$page,count($rows)>24);
         page('فروشگاه کیمیا درمان',$s);
     }
     if($path==='/checkout' && $method==='POST') checkout();
