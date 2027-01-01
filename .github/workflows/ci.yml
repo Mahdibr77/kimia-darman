@@ -38,7 +38,7 @@ jobs:
       - name: Compose validation
         run: |
           cp .env.example .env
-          sed -i 's/REPLACE_WITH_LONG_RANDOM_SECRET/ci-db-secret/;s/REPLACE_WITH_ANOTHER_LONG_RANDOM_SECRET/ci-admin-secret/' .env
+          sed -i 's/REPLACE_WITH_LONG_RANDOM_SECRET/ci-db-secret/;s/REPLACE_WITH_A_LONG_RANDOM_ONE_TIME_SETUP_KEY/ci-setup-token/' .env
           docker compose config --quiet
       - name: Build and runtime smoke test
         run: |
