@@ -8,11 +8,12 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main branch
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
+      - name: Download source archive (SHA-256 Git object format compatible)
+        run: |
+          curl -fL --retry 3 https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA} -o source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz --strip-components=1 -C source
+          cp -a source/. .
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -21,8 +22,6 @@ jobs:
         run: |
           php -l public/index.php
           php -l app/bootstrap.php
-      - name: Compose validation
-        run: docker compose config --quiet
       - name: Installer shell syntax
         run: |
           bash -n scripts/install.sh
@@ -30,3 +29,7 @@ jobs:
           bash -n scripts/backup.sh
           bash -n scripts/uninstall.sh
           bash -n tests/smoke.sh
+      - name: Compose validation
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
