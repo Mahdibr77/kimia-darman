@@ -22,6 +22,9 @@ jobs:
         run: |
           php -l public/index.php
           php -l app/bootstrap.php
+          grep -q '/management/login' public/index.php
+          grep -q 'password_verify' public/index.php
+          grep -q 'admin_users' app/bootstrap.php
       - name: Installer shell syntax
         run: |
           bash -n scripts/install.sh
