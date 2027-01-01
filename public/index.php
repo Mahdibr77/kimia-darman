@@ -7,14 +7,24 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if (!isset($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 function e(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+function social_settings(): array {
+  $defaults = ['instagram'=>'','whatsapp'=>'','telegram'=>'','eitaa'=>'','rubika'=>'','bale'=>''];
+  $rows = db()->query('SELECT setting_key, setting_value FROM site_settings WHERE setting_key LIKE \'social_%\'')->fetchAll();
+  foreach ($rows as $row) {
+    $key = substr((string)$row['setting_key'], 7);
+    if (array_key_exists($key, $defaults)) $defaults[$key] = (string)$row['setting_value'];
+  }
+  return $defaults;
+}
 function social_links(): string {
+  $settings = social_settings();
   $items = [
-    'Instagram' => getenv('INSTAGRAM_URL') ?: '',
-    'WhatsApp' => getenv('WHATSAPP_URL') ?: '',
-    'Telegram' => getenv('TELEGRAM_URL') ?: '',
-    'ایتا' => getenv('EITAA_URL') ?: '',
-    'روبیکا' => getenv('RUBIKA_URL') ?: '',
-    'بله' => getenv('BALE_URL') ?: '',
+    'اینستاگرام' => $settings['instagram'],
+    'واتساپ' => $settings['whatsapp'],
+    'تلگرام' => $settings['telegram'],
+    'ایتا' => $settings['eitaa'],
+    'روبیکا' => $settings['rubika'],
+    'بله' => $settings['bale'],
   ];
   $html = '<nav class="social" aria-label="شبکه‌های اجتماعی و پشتیبانی">';
   foreach ($items as $label => $url) {
@@ -54,10 +64,28 @@ if ($path==='/checkout' && $method==='POST') {
 }
 if ($path==='/admin' && $method==='GET') {
  $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز را با متغیر ADMIN_PASSWORD در فایل .env تنظیم کنید.</small></section>';
- if(($_SESSION['admin']??false)===true){$body='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product">'.csrf().'<input name="name" required placeholder="نام محصول"><input name="sku" placeholder="SKU"><input name="category" placeholder="دسته‌بندی"><input name="unit" placeholder="واحد"><input name="stock" type="number" min="0" value="0"><input name="retail" type="number" min="0" value="0" placeholder="قیمت خرده (ریال)"><input name="wholesale" type="number" min="0" value="0" placeholder="قیمت عمده (ریال)"><textarea name="description" placeholder="توضیحات"></textarea><button>ثبت محصول</button></form></section><section class="card"><a href="/admin/logout">خروج از مدیریت</a></section>';}
+ if(($_SESSION['admin']??false)===true){$body='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product">'.csrf().'<input name="name" required placeholder="نام محصول"><input name="sku" placeholder="SKU"><input name="category" placeholder="دسته‌بندی"><input name="unit" placeholder="واحد"><input name="stock" type="number" min="0" value="0"><input name="retail" type="number" min="0" value="0" placeholder="قیمت خرده (ریال)"><input name="wholesale" type="number" min="0" value="0" placeholder="قیمت عمده (ریال)"><textarea name="description" placeholder="توضیحات"></textarea><button>ثبت محصول</button></form></section>';
+ $social=social_settings();
+ $body.='<section class="card"><h2>تنظیمات شبکه‌های اجتماعی و پشتیبانی</h2><p><small>لینک‌ها را وارد کنید؛ فقط آدرس‌های HTTPS پذیرفته می‌شوند. فیلد خالی یعنی آن شبکه در سایت نمایش داده نمی‌شود.</small></p><form method="post" action="/admin/social-settings">'.csrf();
+ foreach(['instagram'=>'اینستاگرام','whatsapp'=>'واتساپ','telegram'=>'تلگرام','eitaa'=>'ایتا','rubika'=>'روبیکا','bale'=>'بله'] as $key=>$label){$body.='<label>'.e($label).'</label><input type="url" name="'.e($key).'" value="'.e($social[$key]).'" placeholder="https://...">';}
+ $body.='<button>ذخیره تنظیمات ارتباطی</button></form></section><section class="card"><a href="/admin/logout">خروج از مدیریت</a></section>';}
  page('پنل مدیریت',$body);
 }
 if ($path==='/admin/login' && $method==='POST') {check_csrf();$expected=getenv('ADMIN_PASSWORD')?:'';if($expected!==''&&hash_equals($expected,(string)$_POST['password'])){session_regenerate_id(true);$_SESSION['admin']=true;header('Location: /admin');exit;}page('ورود ناموفق','<p>اطلاعات ورود صحیح نیست یا رمز مدیر تنظیم نشده است.</p>');}
 if ($path==='/admin/logout') {session_destroy();header('Location: /admin');exit;}
+if ($path==='/admin/social-settings' && $method==='POST') {
+ check_csrf();
+ if (($_SESSION['admin']??false)!==true) { http_response_code(403); page('دسترسی غیرمجاز',''); }
+ $allowed=['instagram','whatsapp','telegram','eitaa','rubika','bale'];
+ $save=$db->prepare('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=NOW()');
+ foreach($allowed as $key){
+   $value=trim((string)($_POST[$key]??''));
+   if($value!=='' && (strlen($value)>500 || !filter_var($value,FILTER_VALIDATE_URL) || strtolower((string)parse_url($value,PHP_URL_SCHEME))!=='https' || !parse_url($value,PHP_URL_HOST)){
+     http_response_code(422); page('آدرس نامعتبر','<p>لینک هر شبکه باید یک آدرس معتبر HTTPS باشد.</p><p><a href="/admin">بازگشت به مدیریت</a></p>');
+   }
+   $save->execute(['social_'.$key,$value]);
+ }
+ header('Location: /admin'); exit;
+}
 if ($path==='/admin/product' && $method==='POST') {check_csrf();if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}$s=$db->prepare('INSERT INTO products(sku,name,description,category,unit,stock,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?)');$s->execute([$_POST['sku']?:null,trim($_POST['name']),trim($_POST['description']),trim($_POST['category']),trim($_POST['unit'])?:'عدد',max(0,(int)$_POST['stock']),max(0,(int)$_POST['retail']),max(0,(int)$_POST['wholesale'])]);header('Location: /admin');exit;}
 http_response_code(404); page('صفحه پیدا نشد','<p>مسیر درخواستی وجود ندارد.</p>');
