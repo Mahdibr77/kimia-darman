@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+session_start();
+require __DIR__ . '/../app/bootstrap.php';
+$db = db();
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if (!isset($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
+function e(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+function page(string $title, string $body): never {
+  echo '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کیمیا درمان</title><style>
+  body{font-family:Tahoma,Arial;background:#f5f7fa;color:#17212b;margin:0}header{background:#fff;border-bottom:1px solid #e3e8ee;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px;color:#c92735}main{max-width:1100px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:20px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}input,textarea,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd5df;border-radius:8px;margin:6px 0 14px}button,.btn{background:#bd2635;color:white;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}small{color:#65717e}.price{font-weight:bold;font-size:18px;color:#bd2635}footer{text-align:center;padding:35px;color:#697586}@media(max-width:600px){header{display:block}header nav{margin-top:12px}}
+  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a>　<a href="/admin">مدیریت</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته</footer></html>'; exit;
+}
+function csrf(): string { return '<input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">'; }
+function check_csrf(): void { if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) { http_response_code(419); page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>'); } }
+if ($path === '/' && $method === 'GET') {
+ $rows=$db->query('SELECT * FROM products WHERE active=true ORDER BY id DESC')->fetchAll();
+ $body='<p>فروش عمده و خرده محصولات کیمیا درمان</p><div class="grid">';
+ foreach($rows as $p){$body.='<section class="card"><h3>'.e($p['name']).'</h3><p>'.e($p['description']).'</p><small>'.e($p['category']).' · موجودی '.(int)$p['stock'].' '.e($p['unit']).'</small><p class="price">قیمت خرده: '.number_format((int)$p['retail_price']).' ریال</p><form method="post" action="/cart">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><button>افزودن به سبد</button></form></section>';}
+ $body.='</div>'; if(!$rows)$body.='<section class="card">کاتالوگ هنوز ثبت نشده است. محصولات بعداً از پنل مدیریت اضافه می‌شوند.</section>';
+ page('فروشگاه کیمیا درمان',$body);
+}
+if ($path==='/cart' && $method==='POST') { check_csrf(); $_SESSION['cart'][(int)$_POST['id']]=($_SESSION['cart'][(int)$_POST['id']]??0)+1; header('Location: /cart'); exit; }
+if ($path==='/cart' && $method==='GET') {
+ $body='<form method="post" action="/checkout">'.csrf().'<div class="grid">';
+ foreach(($_SESSION['cart']??[]) as $id=>$qty){$s=$db->prepare('SELECT name,retail_price FROM products WHERE id=? AND active=true');$s->execute([$id]);if($p=$s->fetch())$body.='<div class="card">'.e($p['name']).' × '.(int)$qty.'<p>'.number_format((int)$p['retail_price']*(int)$qty).' ریال</p></div>';}
+ $body.='</div><h3>اطلاعات سفارش</h3><input name="name" required placeholder="نام و نام خانوادگی"><input name="phone" required placeholder="شماره تماس"><select name="type"><option value="retail">مصرف‌کننده</option><option value="wholesale">مشتری عمده (نیازمند تأیید مدیر)</option></select><select name="shipping"><option value="post">پست</option><option value="tipax">تیپاکس</option><option value="city_courier">پیک درون‌شهری</option></select><textarea name="address" required placeholder="نشانی کامل"></textarea><button>ثبت درخواست سفارش</button></form><p><small>درگاه پرداخت تا زمان اتصال پذیرنده رسمی فعال نیست؛ این فرم فقط درخواست سفارش ثبت می‌کند.</small></p>';
+ page('سبد خرید',$body);
+}
+if ($path==='/checkout' && $method==='POST') {
+ check_csrf(); $items=[];$total=0;
+ foreach(($_SESSION['cart']??[]) as $id=>$qty){$s=$db->prepare('SELECT id,name,retail_price,stock FROM products WHERE id=? AND active=true');$s->execute([$id]);if($p=$s->fetch()){$q=min((int)$qty,(int)$p['stock']);if($q>0){$items[]=['id'=>(int)$id,'name'=>$p['name'],'qty'=>$q,'unit_price'=>(int)$p['retail_price']];$total+=(int)$p['retail_price']*$q;}}}
+ if(!$items) page('سبد خالی است','<p>محصول موجودی برای سفارش نیست.</p>');
+ $s=$db->prepare('INSERT INTO orders(customer_name,phone,customer_type,shipping_method,address,items,total) VALUES(?,?,?,?,?,?,?)');
+ $s->execute([trim($_POST['name']),trim($_POST['phone']),$_POST['type']==='wholesale'?'wholesale':'retail',$_POST['shipping'],trim($_POST['address']),json_encode($items,JSON_UNESCAPED_UNICODE),$total]);
+ unset($_SESSION['cart']); page('درخواست ثبت شد','<section class="card">درخواست سفارش ثبت شد. پرداخت آنلاین هنوز فعال نشده است؛ تیم فروش برای هماهنگی با شما تماس می‌گیرد.</section>');
+}
+if ($path==='/admin' && $method==='GET') {
+ $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز را با متغیر ADMIN_PASSWORD در فایل .env تنظیم کنید.</small></section>';
+ if(($_SESSION['admin']??false)===true){$body='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product">'.csrf().'<input name="name" required placeholder="نام محصول"><input name="sku" placeholder="SKU"><input name="category" placeholder="دسته‌بندی"><input name="unit" placeholder="واحد"><input name="stock" type="number" min="0" value="0"><input name="retail" type="number" min="0" value="0" placeholder="قیمت خرده (ریال)"><input name="wholesale" type="number" min="0" value="0" placeholder="قیمت عمده (ریال)"><textarea name="description" placeholder="توضیحات"></textarea><button>ثبت محصول</button></form></section><section class="card"><a href="/admin/logout">خروج از مدیریت</a></section>';}
+ page('پنل مدیریت',$body);
+}
+if ($path==='/admin/login' && $method==='POST') {check_csrf();$expected=getenv('ADMIN_PASSWORD')?:'';if($expected!==''&&hash_equals($expected,(string)$_POST['password'])){session_regenerate_id(true);$_SESSION['admin']=true;header('Location: /admin');exit;}page('ورود ناموفق','<p>اطلاعات ورود صحیح نیست یا رمز مدیر تنظیم نشده است.</p>');}
+if ($path==='/admin/logout') {session_destroy();header('Location: /admin');exit;}
+if ($path==='/admin/product' && $method==='POST') {check_csrf();if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}$s=$db->prepare('INSERT INTO products(sku,name,description,category,unit,stock,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?)');$s->execute([$_POST['sku']?:null,trim($_POST['name']),trim($_POST['description']),trim($_POST['category']),trim($_POST['unit'])?:'عدد',max(0,(int)$_POST['stock']),max(0,(int)$_POST['retail']),max(0,(int)$_POST['wholesale'])]);header('Location: /admin');exit;}
+http_response_code(404); page('صفحه پیدا نشد','<p>مسیر درخواستی وجود ندارد.</p>');

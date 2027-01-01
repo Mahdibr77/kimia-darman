@@ -1,0 +1,28 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_pgsql
+      - name: PHP syntax
+        run: |
+          php -l public/index.php
+          php -l app/bootstrap.php
+      - name: Compose validation
+        run: docker compose config --quiet
+      - name: Installer shell syntax
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/update.sh
+          bash -n scripts/backup.sh
+          bash -n scripts/uninstall.sh
+          bash -n tests/smoke.sh

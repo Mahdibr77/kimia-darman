@@ -1,27 +1,36 @@
-# Kimia Darman
+# کیمیا درمان | Kimia Darman
 
-Fresh deployment foundation for the Kimia Darman platform on **Ubuntu Server 22.04 LTS**.
+پایه اجرایی فروشگاه فارسی کیمیا درمان برای Ubuntu 22.04، با Docker Compose، PHP 8.3، PostgreSQL و Caddy.
 
-This repository is being built as a standalone deployment project. It is independent of cPanel and is designed around Docker Compose and Caddy.
+## نصب روی سرور
+1. دامنه را به IP سرور متصل کنید (رکورد A؛ در صورت استفاده از AAAA باید IPv6 نیز درست تنظیم باشد).
+2. پورت‌های ورودی TCP 80 و 443 را باز کنید.
+3. مخزن را clone و نصب را اجرا کنید:
 
-## Planned capabilities
+```bash
+git clone https://github.com/Mahdibr77/kimia-darman.git
+cd kimia-darman
+sudo bash scripts/install.sh
+```
 
-- Interactive installer that asks for the domain and ACME email.
-- Automatic HTTPS certificates and HTTP-to-HTTPS redirection through Caddy.
-- Persistent application and database storage.
-- Pre-update backups and guarded update workflow.
-- Uninstall command with an explicit data-retention choice.
-- Health checks and operational commands.
+اسکریپت دامنه و ایمیل ACME را می‌پرسد، DNS را بررسی می‌کند و Caddy گواهی Let's Encrypt را خودکار می‌گیرد. گواهی تا وقتی DNS و پورت‌ها درست نباشند صادر نمی‌شود.
 
-## Current status
+## مدیریت
+```bash
+sudo bash scripts/backup.sh
+git pull --ff-only
+sudo bash scripts/update.sh
+sudo bash scripts/uninstall.sh
+```
 
-This is the initial deployment foundation. The complete storefront, administration workflows, and production data model are not yet included. Do not point a production domain at this project until the application implementation and deployment tests are complete.
+برای اجرای update، از مسیر مخزن و با دسترسی مناسب اجرا شود. بکاپ‌ها در `/var/backups/kimia-darman` ذخیره می‌شوند.
 
-## Requirements
+## پیکربندی امنیتی
+- قبل از انتشار عمومی، `.env` را با رمزهای تصادفی قوی تکمیل کنید.
+- رمز مدیریت را محرمانه نگه دارید.
+- PostgreSQL روی پورت عمومی منتشر نمی‌شود.
+- از نگهداری اطلاعات کارت بانکی، CVV2، رمز پویا یا رمز اینترنت‌بانک خودداری کنید.
+- بکاپ خارج از سرور نیز نگهداری شود.
 
-- Ubuntu Server 22.04 LTS
-- A domain with DNS A/AAAA records pointing to this server
-- Inbound TCP ports 80 and 443 available
-- A sudo-capable user
-
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the deployment plan and [docs/SECURITY.md](docs/SECURITY.md) for security notes.
+## وضعیت
+این یک نسخه پایه قابل اجرا برای نمایش محصول، سبد خرید و ثبت درخواست سفارش است؛ پرداخت اینترنتی، اتصالات بازارگاه‌ها، API شرکت‌های حمل، تأیید عمده‌فروشی، سئوی کامل و اینماد هنوز نیازمند پیاده‌سازی و دسترسی رسمی هستند. وضعیت تفصیلی در [docs/STATUS.md](docs/STATUS.md).
