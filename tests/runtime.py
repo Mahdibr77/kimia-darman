@@ -1,5 +1,6 @@
 """End-to-end checks against the disposable Compose stack in CI."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
 import io
 import json
 import xml.etree.ElementTree as ET
@@ -38,10 +39,12 @@ class StoreTest(unittest.TestCase):
         finally:
             conn.close()
 
-    def upload(self, path, name, data, csrf, expected):
+    def upload(self, path, name, data, csrf, expected, fields=None):
         boundary = secrets.token_hex(12)
-        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n{csrf}\r\n'
-                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        parts = {"csrf": csrf, **(fields or {})}
+        values = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
+                         for k, v in parts.items())
+        body = (values + f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
                 'Content-Type: application/octet-stream\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
         conn = HTTPConnection("127.0.0.1", 18080, timeout=10)
         try:
@@ -103,9 +106,15 @@ class StoreTest(unittest.TestCase):
         self.price_display_checks(toggle, product)
         custom = form | {"name": "کالای استعلامی", "stock": 3, "sku": "quote-only",
                          "price_mode": "text", "price_text": "تماس بگیرید"}
-        self.request("/admin/product", custom, redirect="/admin")
+        # A one-pixel PNG exercises the same file decoder and WebP conversion as real uploads.
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        self.upload("/admin/product", "fixture.png", png, form["csrf"], 302, custom)
         quote_id = re.search(r'name="id" value="([0-9]+)"', self.request("/?q=quote-only"))[1]
         self.assertNotEqual(quote_id, product_id)
+        self.assertIn("تماس بگیرید", self.request("/?q=quote-only"))
+        self.assertIn('src="/image?id=' + quote_id + '"', self.request("/?q=quote-only"))
+        self.upload("/admin/product-update", "invalid.png", b"bad", form["csrf"], 422,
+                    custom | {"id": quote_id, "price_text": "نباید ذخیره شود"})
         self.assertIn("تماس بگیرید", self.request("/?q=quote-only"))
         if os.environ.get("KIMIA_BROWSER_TEST") == "1":
             from responsive import check_layout

@@ -11,7 +11,7 @@ function show_page(string $title,string $body): never {
         '<main><h1>'.e($title).'</h1>'.$body.'</main><footer>کیمیا درمان'.social_links().'</footer></body></html>';
     exit;
 }
-function product_tile(array $p,array $c,bool $detail=false): string {
+function product_tile(array $p,array $c,bool $detail=false,bool $comparison=false): string {
     $id=(int)$p['id'];
     $url='/product?id='.$id;
     $name=e($p['name']);
@@ -32,7 +32,9 @@ function product_tile(array $p,array $c,bool $detail=false): string {
             '<div class="tile-body"><div class="tile-meta"><small title="موجودی '.$p['available'].' '.e($p['unit']).'" class="availability'.($stock?'':' empty').'">'.($stock?'موجود':'ناموجود').'</small>'.
             '<details class="tile-tools"><summary aria-label="گزینه‌های '.$name.'"><span aria-hidden="true">•••</span></summary>'.
             '<div>'.$compare.$watch.'</div></details></div>'.
-            '<h2><a href="'.$url.'" title="'.$name.'">'.$name.'</a></h2><div class="tile-foot">'.$price.$action.'</div></div></article>';
+            '<h2><a href="'.$url.'" title="'.$name.'">'.$name.'</a></h2>'.
+            ($comparison?'<small>'.e($p['category']).'</small><p>'.e(excerpt($p['description'],130)).'</p>':'').
+            '<div class="tile-foot">'.$price.$action.'</div></div></article>';
     }
     $buy=$quantity!==''?form('/cart',$quantity,'افزودن به سبد',$id):'';
     if($custom){
@@ -42,7 +44,7 @@ function product_tile(array $p,array $c,bool $detail=false): string {
     }
     return '<article class="card tile product-detail"><div class="photo">'.$picture.'</div>'.
         '<div class="tile-body"><small>'.e($p['category']).'</small><h2>'.$name.'</h2>'.
-        '<p>'.nl2br(e($p['description'])).'</p><small>' .($stock?'موجودی '.$p['available'].' '.e($p['unit']):'ناموجود').'</small>'.
+        '<p>'.nl2br(e($p['description'])).'</p><small>'.($stock?'موجودی '.$p['available'].' '.e($p['unit']):'ناموجود').'</small>'.
         $price.$buy.'<div class="actions">'.$compare.$watch.'</div></div></article>';
 }
 function normalized(string $s): string {
@@ -84,7 +86,7 @@ function store_routes(string $path,string $method): void {
         $s='<div class="grid products">';
         foreach($_SESSION['compare']??[] as $pid=>$_){
             $p=row('SELECT * FROM catalog WHERE active AND id=?',[$pid]);
-            if($p) $s.=product_tile($p,$c);
+            if($p) $s.=product_tile($p,$c,comparison:true);
         }
         page('مقایسه محصولات','برای حذف کالا، از منوی سه‌نقطه «حذف از مقایسه» را بزنید.'.$s.'</div>');
     }

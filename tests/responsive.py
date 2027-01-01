@@ -42,6 +42,10 @@ def check_layout(admin_session, product_id, quote_id):
 
             visit("/")
             expect(page.locator(".products .caption")).to_have_text("تماس بگیرید")
+            photo = page.locator(".products .photo img")
+            photo.scroll_into_view_if_needed()
+            expect(photo).to_have_js_property("naturalWidth", 1)
+            assert photo.bounding_box()["width"] > 90
             expect(page.locator(".products .price:not(.caption)")).to_contain_text("1,000")
             activate(".tile-tools summary")
             measure(page, width)
@@ -91,6 +95,10 @@ def check_layout(admin_session, product_id, quote_id):
                     editor.locator("[name=price_mode]").select_option("price")
                     expect(editor.locator("[name=retail]")).to_be_visible()
                     expect(editor.locator("[name=price_text]")).to_be_disabled()
+                    saved = page.locator('form[action="/admin/product-update"]').filter(
+                        has=page.locator(f'input[name=id][value="{quote_id}"]'))
+                    expect(saved.locator("[name=price_mode]")).to_have_value("text")
+                    expect(saved.locator("[name=price_text]")).to_have_value("تماس بگیرید")
                 page.locator("details").evaluate_all("items => items.forEach(el => el.open = true)")
                 measure(page, width)
             context.close()
