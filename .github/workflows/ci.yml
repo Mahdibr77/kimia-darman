@@ -24,6 +24,9 @@ jobs:
           php -l app/bootstrap.php
           grep -q '/management/login' public/index.php
           grep -q 'password_verify' public/index.php
+          grep -q '/management/setup' public/index.php
+          grep -q 'ADMIN_SETUP_TOKEN' scripts/install.sh
+          grep -q 'تولید خودکار رمز قوی' public/index.php
           grep -q 'admin_users' app/bootstrap.php
       - name: Installer shell syntax
         run: |
