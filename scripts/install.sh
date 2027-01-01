@@ -37,7 +37,7 @@ done
 
 if [[ -d "$APP_DIR" ]]; then
   echo "Existing installation found at $APP_DIR."
-  read -rp "Replace application files? Existing .env and Docker volumes will be preserved. Type REPLACE: " confirm
+  read -rp "Replace application files? Existing .env and Docker volumes will be preserved. Type REPLACE: " confirm <&3
   [[ "$confirm" == "REPLACE" ]] || { echo "Cancelled."; exit 1; }
   cp -a "$APP_DIR/.env" "$TMP_DIR/existing.env" 2>/dev/null || true
 else
@@ -47,9 +47,9 @@ cp -a "$TMP_DIR/source/." "$APP_DIR/"
 cd "$APP_DIR"
 
 echo "[4/8] Collecting domain and certificate email..."
-read -rp "Domain (e.g. shop.example.com): " DOMAIN
+read -rp "Domain (e.g. shop.example.com): " DOMAIN <&3
 [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain."; exit 1; }
-read -rp "Email for HTTPS certificate renewal: " ACME_EMAIL
+read -rp "Email for HTTPS certificate renewal: " ACME_EMAIL <&3
 [[ "$ACME_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "Invalid email."; exit 1; }
 
 echo "[5/8] Checking DNS and public web ports..."
