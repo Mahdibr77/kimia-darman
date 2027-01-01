@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # One-command installer for Kimia Darman on Ubuntu 22.04.
 set -Eeuo pipefail
-trap 'echo "INSTALL FAILED at line $LINENO. See output above; no destructive cleanup was performed." >&2' ERR
-
 [[ "${EUID}" -eq 0 ]] || { echo "Run with sudo: curl ... | sudo bash"; exit 1; }
 APP_DIR="/opt/kimia-darman"
 REPO="https://api.github.com/repos/Mahdibr77/kimia-darman/tarball/main"
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+cleanup() { rm -rf "$TMP_DIR"; }
+on_error() { local line="$1"; echo "INSTALL FAILED at line $line. Review the error above; no destructive cleanup was performed." >&2; }
+trap cleanup EXIT
+trap 'on_error "$LINENO"' ERR
+[[ -r /dev/tty ]] || { echo "An interactive terminal is required; run from an SSH terminal." >&2; exit 1; }
+exec 3</dev/tty
 
 echo "[1/8] Updating Ubuntu and upgrading installed packages..."
 export DEBIAN_FRONTEND=noninteractive
