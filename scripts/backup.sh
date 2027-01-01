@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-cd "$(dirname "$0")/.."
+APP_DIR="/opt/kimia-darman"
+DEST="/var/backups/kimia-darman"
+[[ $EUID -eq 0 ]] || { echo "Run with sudo"; exit 1; }
+cd "$APP_DIR"
 set -a; source .env; set +a
-DEST="${BACKUP_DIR:-/var/backups/kimia-darman}"
-mkdir -p "$DEST"; chmod 700 "$DEST"
+install -d -o root -g root -m 0700 "$DEST"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-docker compose exec -T db pg_dump -U "$DB_USER" "$DB_NAME" >"$DEST/db-$STAMP.sql"
-tar -czf "$DEST/config-$STAMP.tar.gz" .env Caddyfile docker-compose.yml
-echo "Backup saved in $DEST"
+umask 077
+docker compose exec -T db pg_dump -U "$DB_USER" "$DB_NAME" > "$DEST/db-$STAMP.sql"
+tar -czf "$DEST/config-$STAMP.tar.gz" .env docker-compose.yml Caddyfile
+echo "Backup completed: $DEST ($STAMP)"
