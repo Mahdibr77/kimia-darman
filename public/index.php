@@ -62,7 +62,7 @@ function post_text(string $key): string {
 }
 function check_csrf(): void {
   if (!hash_equals($_SESSION['csrf'], post_text('csrf'))) {
-    http_response_code(419);
+    http_response_code(403);
     page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>');
   }
 }

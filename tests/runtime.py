@@ -14,7 +14,7 @@ class StoreTest(unittest.TestCase):
 
     def request(self, path, fields=None, *, status=200, redirect=None):
         conn = HTTPConnection("127.0.0.1", 18080, timeout=10)
-        headers = {"Cookie": self.cookies.output(header="", sep="; ").strip()}
+        headers = {"Cookie": "; ".join(f"{k}={v.coded_value}" for k, v in self.cookies.items())}
         body = None
         if fields is not None:
             body = urlencode(fields)
@@ -53,7 +53,8 @@ class StoreTest(unittest.TestCase):
         self.request(setup, redirect=login)
         form = self.form(login)
         self.request(setup, fields | form, status=403)
-        self.request(login, credentials, status=419)
+        self.assertIn("درخواست نامعتبر", self.request(login, credentials, status=403))
+        self.assertIn("درخواست نامعتبر", self.request(login, credentials | {"csrf[]": "invalid"}, status=403))
         self.request(login, form | credentials | {"password": ""}, status=401)
         self.request(login, form | credentials, redirect="/management")
         print("Initial setup, one-time lock, logout and login passed")
