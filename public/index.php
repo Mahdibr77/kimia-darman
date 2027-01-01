@@ -70,11 +70,25 @@ if ($path==='/admin' && $method==='GET') {
    foreach(['کل محصولات'=>$stats['products'],'محصولات فعال'=>$stats['active_products'],'کل سفارش‌ها'=>$stats['orders'],'سفارش‌های در انتظار'=>$stats['pending_orders'],'مجموع پرداخت تأییدشده (ریال)'=>number_format((int)$stats['paid_total'])] as $label=>$value){$body.='<div class="card"><small>'.e($label).'</small><h2>'.e((string)$value).'</h2></div>';}
    $body.='</section>';
    $body.='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product">'.csrf().'<input name="name" required maxlength="240" placeholder="نام محصول"><input name="sku" maxlength="80" placeholder="SKU (اختیاری)"><input name="category" maxlength="160" placeholder="دسته‌بندی"><input name="unit" maxlength="80" placeholder="واحد"><input name="stock" type="number" min="0" value="0" required placeholder="موجودی"><input name="retail" type="number" min="0" value="0" required placeholder="قیمت خرده (ریال)"><input name="wholesale" type="number" min="0" value="0" required placeholder="قیمت عمده (ریال)"><textarea name="description" placeholder="توضیحات محصول"></textarea><button>ثبت محصول</button></form></section>';
+   $categories=$db->query('SELECT c.id,c.name,c.slug,p.name AS parent_name FROM categories c LEFT JOIN categories p ON p.id=c.parent_id ORDER BY c.sort_order,c.name')->fetchAll();
+   $body.='<section class="card"><h2>دسته‌بندی‌ها</h2><form method="post" action="/admin/category">'.csrf().'<input name="name" required maxlength="180" placeholder="نام دسته‌بندی"><input name="slug" required maxlength="200" placeholder="شناسه انگلیسی یکتا (slug)"><select name="parent_id"><option value="">بدون والد (دسته اصلی)</option>';
+   foreach($categories as $c){$body.='<option value="'.(int)$c['id'].'">'.e($c['name']).'</option>';}
+   $body.='</select><button>افزودن دسته‌بندی</button></form><ul>';
+   foreach($categories as $c){$body.='<li>'.e($c['name']).' — '.e((string)$c['slug']).($c['parent_name']?' (زیرمجموعه '.e($c['parent_name']).')':'').'</li>';}
+   $body.='</ul></section>';
    $products=$db->query('SELECT id,name,sku,stock,retail_price,wholesale_price,active FROM products ORDER BY id DESC LIMIT 100')->fetchAll();
-   $body.='<section class="card"><h2>مدیریت محصولات</h2><p><small>برای تغییر اطلاعات، فرم ویرایش را باز کنید. غیرفعال‌سازی به‌جای حذف دائمی انجام می‌شود تا سوابق سفارش حفظ شود.</small></p>';
+   $body.='<section class="card"><h2>مدیریت محصولات و موجودی</h2><p><small>برای تغییر اطلاعات، فرم ویرایش را باز کنید. غیرفعال‌سازی به‌جای حذف دائمی انجام می‌شود تا سوابق سفارش حفظ شود.</small></p>';
    foreach($products as $p){
      $body.='<details class="card"><summary>'.e($p['name']).' — موجودی '.(int)$p['stock'].' — '.($p['active']?'فعال':'غیرفعال').'</summary><form method="post" action="/admin/product-update">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input name="name" required value="'.e($p['name']).'" placeholder="نام"><input name="sku" value="'.e((string)$p['sku']).'" placeholder="SKU"><input name="stock" type="number" min="0" required value="'.(int)$p['stock'].'"><input name="retail" type="number" min="0" required value="'.(int)$p['retail_price'].'"><input name="wholesale" type="number" min="0" required value="'.(int)$p['wholesale_price'].'"><button>ذخیره تغییرات</button></form><form method="post" action="/admin/product-toggle">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input type="hidden" name="active" value="'.($p['active']?'0':'1').'"><button>'.($p['active']?'غیرفعال‌کردن':'فعال‌کردن').'</button></form></details>';
    }
+   $body.='</section>';
+   $body.='<section class="card"><h2>گردش موجودی</h2><p><small>هر اصلاح موجودی به‌صورت تراکنشی ثبت می‌شود و سابقه آن قابل پیگیری است.</small></p>';
+   foreach($products as $p){$body.='<details><summary>'.e($p['name']).' — موجودی فعلی: '.(int)$p['stock'].'</summary><form method="post" action="/admin/stock-adjust">'.csrf().'<input type="hidden" name="product_id" value="'.(int)$p['id'].'"><input type="number" name="delta" required placeholder="تغییر موجودی؛ مثبت یا منفی"><select name="reason"><option value="purchase">ورود خرید</option><option value="return">مرجوعی</option><option value="correction">اصلاح موجودی</option></select><input name="note" maxlength="500" placeholder="توضیح یا شماره سند"><button>ثبت گردش موجودی</button></form></details>';}
+   $body.='</section>';
+   $customers=$db->query("SELECT id,full_name,phone,customer_type,wholesale_status,business_name,created_at FROM customers ORDER BY id DESC LIMIT 100")->fetchAll();
+   $body.='<section class="card"><h2>مدیریت مشتریان و درخواست عمده‌فروشی</h2>';
+   foreach($customers as $c){$body.='<details><summary>'.e($c['full_name']).' — '.e($c['phone']).' — '.e($c['wholesale_status']).'</summary><p>'.e((string)$c['business_name']).'</p><form method="post" action="/admin/customer-wholesale">'.csrf().'<input type="hidden" name="id" value="'.(int)$c['id'].'"><select name="decision"><option value="approved">تأیید مشتری عمده</option><option value="pending">در انتظار بررسی</option><option value="rejected">رد درخواست</option></select><button>ثبت تصمیم</button></form></details>';}
+   if(!$customers)$body.='<p>هنوز مشتری ثبت‌شده‌ای در دفتر مشتریان وجود ندارد.</p>';
    $body.='</section>';
    $orders=$db->query('SELECT id,customer_name,phone,customer_type,shipping_method,total,status,payment_status,created_at FROM orders ORDER BY id DESC LIMIT 100')->fetchAll();
    $statuses=['pending'=>'در انتظار','confirmed'=>'تأیید شده','processing'=>'در حال آماده‌سازی','shipped'=>'ارسال شده','completed'=>'تکمیل شده','cancelled'=>'لغو شده'];
@@ -95,6 +109,25 @@ if ($path==='/admin' && $method==='GET') {
 }
 if ($path==='/admin/login' && $method==='POST') {check_csrf();$expected=getenv('ADMIN_PASSWORD')?:'';if($expected!==''&&hash_equals($expected,(string)$_POST['password'])){session_regenerate_id(true);$_SESSION['admin']=true;header('Location: /admin');exit;}page('ورود ناموفق','<p>اطلاعات ورود صحیح نیست یا رمز مدیر تنظیم نشده است.</p>');}
 if ($path==='/admin/logout') {session_destroy();header('Location: /admin');exit;}
+if ($path==='/admin/category' && $method==='POST') {
+ check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
+ $name=trim((string)($_POST['name']??''));$slug=strtolower(trim((string)($_POST['slug']??'')));$parent=($_POST['parent_id']??'')!==''?(int)$_POST['parent_id']:null;
+ if($name===''||!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/',$slug)) page('اطلاعات نامعتبر','<p>نام و شناسه انگلیسی معتبر لازم است.</p>');
+ $q=$db->prepare('INSERT INTO categories(parent_id,name,slug) VALUES(?,?,?)');$q->execute([$parent,$name,$slug]);header('Location: /admin');exit;
+}
+if ($path==='/admin/stock-adjust' && $method==='POST') {
+ check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
+ $id=(int)($_POST['product_id']??0);$delta=(int)($_POST['delta']??0);$reason=(string)($_POST['reason']??'correction');$note=trim((string)($_POST['note']??''));
+ if($id<1||$delta===0||abs($delta)>1000000||!in_array($reason,['purchase','return','correction'],true)) page('اطلاعات نامعتبر','<p>مقدار گردش موجودی یا نوع عملیات معتبر نیست.</p>');
+ $db->beginTransaction();
+ try{$q=$db->prepare('UPDATE products SET stock=stock+?,updated_at=NOW() WHERE id=? AND stock+?>=0 RETURNING stock');$q->execute([$delta,$id,$delta]);if(!$q->fetch())throw new RuntimeException('موجودی نمی‌تواند منفی شود یا محصول وجود ندارد.');$q=$db->prepare('INSERT INTO stock_movements(product_id,quantity_delta,reason,note) VALUES(?,?,?,?)');$q->execute([$id,$delta,$reason,$note]);$db->commit();}catch(Throwable $e){$db->rollBack();page('خطا در اصلاح موجودی','<p>'.e($e->getMessage()).'</p>');}
+ header('Location: /admin');exit;
+}
+if ($path==='/admin/customer-wholesale' && $method==='POST') {
+ check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
+ $decision=(string)($_POST['decision']??'pending');if(!in_array($decision,['approved','pending','rejected'],true))page('وضعیت نامعتبر','');
+ $type=$decision==='approved'?'wholesale':'retail';$q=$db->prepare('UPDATE customers SET wholesale_status=?,customer_type=?,updated_at=NOW() WHERE id=?');$q->execute([$decision,$type,(int)($_POST['id']??0)]);header('Location: /admin');exit;
+}
 if ($path==='/admin/product-update' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
  $id=max(0,(int)($_POST['id']??0));$name=trim((string)($_POST['name']??''));$sku=trim((string)($_POST['sku']??''));$stock=max(0,(int)($_POST['stock']??0));$retail=max(0,(int)($_POST['retail']??0));$wholesale=max(0,(int)($_POST['wholesale']??0));
