@@ -69,14 +69,14 @@ if [[ -f "$TMP_DIR/existing.env" ]]; then
   echo "Preserved existing .env configuration."
 else
   DB_PASSWORD="$(openssl rand -hex 32)"
-  ADMIN_PASSWORD="$(openssl rand -hex 24)"
+  ADMIN_SETUP_TOKEN="$(openssl rand -hex 32)"
   cat > .env <<EOF
 DOMAIN=$DOMAIN
 ACME_EMAIL=$ACME_EMAIL
 DB_NAME=kimia
 DB_USER=kimia
 DB_PASSWORD=$DB_PASSWORD
-ADMIN_PASSWORD=$ADMIN_PASSWORD
+ADMIN_SETUP_TOKEN=$ADMIN_SETUP_TOKEN
 INSTAGRAM_URL=
 WHATSAPP_URL=
 TELEGRAM_URL=
@@ -85,8 +85,9 @@ RUBIKA_URL=
 BALE_URL=
 EOF
   echo
-  echo "IMPORTANT — save this one-time admin password securely:"
-  echo "Admin username: admin"\n  echo "Admin password: $ADMIN_PASSWORD"
+  echo "IMPORTANT — save this one-time management setup key securely:"
+  echo "Setup key: $ADMIN_SETUP_TOKEN"
+  echo "Open https://$DOMAIN/management to create your own admin username and password."
   echo
 fi
 
