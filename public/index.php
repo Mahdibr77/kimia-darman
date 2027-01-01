@@ -80,7 +80,7 @@ if ($path==='/admin/social-settings' && $method==='POST') {
  $save=$db->prepare('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=NOW()');
  foreach($allowed as $key){
    $value=trim((string)($_POST[$key]??''));
-   if($value!=='' && (strlen($value)>500 || !filter_var($value,FILTER_VALIDATE_URL) || strtolower((string)parse_url($value,PHP_URL_SCHEME))!=='https' || !parse_url($value,PHP_URL_HOST)){
+   if($value!=='' && (strlen($value)>500 || !filter_var($value,FILTER_VALIDATE_URL) || strtolower((string)parse_url($value,PHP_URL_SCHEME))!=='https' || !parse_url($value,PHP_URL_HOST))){
      http_response_code(422); page('آدرس نامعتبر','<p>لینک هر شبکه باید یک آدرس معتبر HTTPS باشد.</p><p><a href="/admin">بازگشت به مدیریت</a></p>');
    }
    $save->execute(['social_'.$key,$value]);
