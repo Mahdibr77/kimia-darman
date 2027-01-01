@@ -52,11 +52,17 @@ jobs:
           docker compose -f docker-compose.yml -f compose.ci.yml up -d db app
           cleanup() { docker compose -f docker-compose.yml -f compose.ci.yml down -v; }
           trap cleanup EXIT
+          ok=0
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18080/ >/tmp/kimia-home.html; then break; fi
+            if curl -fsS http://127.0.0.1:18080/ >/tmp/kimia-home.html; then ok=1; break; fi
             sleep 3
           done
+          if [ "$ok" -ne 1 ]; then
+            docker compose -f docker-compose.yml -f compose.ci.yml ps
+            docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color app db
+            exit 1
+          fi
           grep -q 'کیمیا درمان' /tmp/kimia-home.html
-          curl -fsS http://127.0.0.1:18080/admin >/tmp/kimia-admin.html
-          grep -q 'ورود مدیر' /tmp/kimia-admin.html
-          docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color
+          curl -fsS http://127.0.0.1:18080/management >/tmp/kimia-admin.html
+          grep -q 'راه‌اندازی اولیه مدیر اصلی' /tmp/kimia-admin.html
+          docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color app db
