@@ -7,10 +7,26 @@ $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if (!isset($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 function e(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+function social_links(): string {
+  $items = [
+    'Instagram' => getenv('INSTAGRAM_URL') ?: '',
+    'WhatsApp' => getenv('WHATSAPP_URL') ?: '',
+    'Telegram' => getenv('TELEGRAM_URL') ?: '',
+    'ایتا' => getenv('EITAA_URL') ?: '',
+    'روبیکا' => getenv('RUBIKA_URL') ?: '',
+    'بله' => getenv('BALE_URL') ?: '',
+  ];
+  $html = '<nav class="social" aria-label="شبکه‌های اجتماعی و پشتیبانی">';
+  foreach ($items as $label => $url) {
+    if ($url === '' || !preg_match('~^https://~i', $url)) continue;
+    $html .= '<a rel="noopener noreferrer" target="_blank" href="'.e($url).'">'.e($label).'</a>';
+  }
+  return $html.'</nav>';
+}
 function page(string $title, string $body): never {
   echo '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کیمیا درمان</title><style>
-  body{font-family:Tahoma,Arial;background:#f5f7fa;color:#17212b;margin:0}header{background:#fff;border-bottom:1px solid #e3e8ee;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px;color:#c92735}main{max-width:1100px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:20px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}input,textarea,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd5df;border-radius:8px;margin:6px 0 14px}button,.btn{background:#bd2635;color:white;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}small{color:#65717e}.price{font-weight:bold;font-size:18px;color:#bd2635}footer{text-align:center;padding:35px;color:#697586}@media(max-width:600px){header{display:block}header nav{margin-top:12px}}
-  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a>　<a href="/admin">مدیریت</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته</footer></html>'; exit;
+  body{font-family:Tahoma,Arial;background:#f5f7fa;color:#17212b;margin:0}header{background:#fff;border-bottom:1px solid #e3e8ee;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px;color:#c92735}main{max-width:1100px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:20px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}input,textarea,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd5df;border-radius:8px;margin:6px 0 14px}button,.btn{background:#bd2635;color:white;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}small{color:#65717e}.price{font-weight:bold;font-size:18px;color:#bd2635}footer{text-align:center;padding:35px;color:#697586}.social{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:14px}.social a{background:#fff;border:1px solid #dce3ea;border-radius:999px;padding:8px 13px;color:#344454;text-decoration:none;font-size:14px}.social a:hover{border-color:#bd2635;color:#bd2635}@media(max-width:600px){header{display:block}header nav{margin-top:12px}}
+  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a>　<a href="/admin">مدیریت</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته'.social_links().'</footer></html>'; exit;
 }
 function csrf(): string { return '<input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">'; }
 function check_csrf(): void { if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) { http_response_code(419); page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>'); } }
