@@ -21,7 +21,8 @@ jobs:
       - name: PHP syntax
         run: |
           php -l public/index.php
-          php -l app/bootstrap.php
+          for source in app/*.php; do php -l "$source"; done
+          node --check public/shop.js
           grep -q '/management/login' public/index.php
           grep -q 'password_verify' public/index.php
           grep -q '/management/setup' public/index.php

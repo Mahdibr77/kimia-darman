@@ -51,9 +51,7 @@ function social_links(): string {
   return $html.'</nav>';
 }
 function page(string $title, string $body): never {
-  echo '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کیمیا درمان</title><style>
-  body{font-family:Tahoma,Arial;background:#f5f7fa;color:#17212b;margin:0}header{background:#fff;border-bottom:1px solid #e3e8ee;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px;color:#c92735}main{max-width:1100px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:20px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}input,textarea,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd5df;border-radius:8px;margin:6px 0 14px}button,.btn{background:#bd2635;color:white;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}small{color:#65717e}.price{font-weight:bold;font-size:18px;color:#bd2635}footer{text-align:center;padding:35px;color:#697586}.social{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:14px}.social a{background:#fff;border:1px solid #dce3ea;border-radius:999px;padding:8px 13px;color:#344454;text-decoration:none;font-size:14px}.social a:hover{border-color:#bd2635;color:#bd2635}@media(max-width:600px){header{display:block}header nav{margin-top:12px}}
-  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته'.social_links().'</footer></html>'; exit;
+  show_page($title,$body);
 }
 function csrf(): string { return '<input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">'; }
 function post_text(string $key): string {
@@ -66,28 +64,7 @@ function check_csrf(): void {
     page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>');
   }
 }
-if ($path === '/' && $method === 'GET') {
- $rows=$db->query('SELECT * FROM products WHERE active=true ORDER BY id DESC')->fetchAll();
- $body='<p>فروش عمده و خرده محصولات کیمیا درمان</p><div class="grid">';
- foreach($rows as $p){$body.='<section class="card"><h3>'.e($p['name']).'</h3><p>'.e($p['description']).'</p><small>'.e($p['category']).' · موجودی '.(int)$p['stock'].' '.e($p['unit']).'</small><p class="price">قیمت خرده: '.number_format((int)$p['retail_price']).' ریال</p><form method="post" action="/cart">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><button>افزودن به سبد</button></form></section>';}
- $body.='</div>'; if(!$rows)$body.='<section class="card">کاتالوگ هنوز ثبت نشده است. محصولات بعداً از پنل مدیریت اضافه می‌شوند.</section>';
- page('فروشگاه کیمیا درمان',$body);
-}
-if ($path==='/cart' && $method==='POST') { check_csrf(); $_SESSION['cart'][(int)$_POST['id']]=($_SESSION['cart'][(int)$_POST['id']]??0)+1; header('Location: /cart'); exit; }
-if ($path==='/cart' && $method==='GET') {
- $body='<form method="post" action="/checkout">'.csrf().'<div class="grid">';
- foreach(($_SESSION['cart']??[]) as $id=>$qty){$s=$db->prepare('SELECT name,retail_price FROM products WHERE id=? AND active=true');$s->execute([$id]);if($p=$s->fetch())$body.='<div class="card">'.e($p['name']).' × '.(int)$qty.'<p>'.number_format((int)$p['retail_price']*(int)$qty).' ریال</p></div>';}
- $body.='</div><h3>اطلاعات سفارش</h3><input name="name" required placeholder="نام و نام خانوادگی"><input name="phone" required placeholder="شماره تماس"><select name="type"><option value="retail">مصرف‌کننده</option><option value="wholesale">مشتری عمده (نیازمند تأیید مدیر)</option></select><select name="shipping"><option value="post">پست</option><option value="tipax">تیپاکس</option><option value="city_courier">پیک درون‌شهری</option></select><textarea name="address" required placeholder="نشانی کامل"></textarea><button>ثبت درخواست سفارش</button></form><p><small>درگاه پرداخت تا زمان اتصال پذیرنده رسمی فعال نیست؛ این فرم فقط درخواست سفارش ثبت می‌کند.</small></p>';
- page('سبد خرید',$body);
-}
-if ($path==='/checkout' && $method==='POST') {
- check_csrf(); $items=[];$total=0;
- foreach(($_SESSION['cart']??[]) as $id=>$qty){$s=$db->prepare('SELECT id,name,retail_price,stock FROM products WHERE id=? AND active=true');$s->execute([$id]);if($p=$s->fetch()){$q=min((int)$qty,(int)$p['stock']);if($q>0){$items[]=['id'=>(int)$id,'name'=>$p['name'],'qty'=>$q,'unit_price'=>(int)$p['retail_price']];$total+=(int)$p['retail_price']*$q;}}}
- if(!$items) page('سبد خالی است','<p>محصول موجودی برای سفارش نیست.</p>');
- $s=$db->prepare('INSERT INTO orders(customer_name,phone,customer_type,shipping_method,address,items,total) VALUES(?,?,?,?,?,?,?)');
- $s->execute([trim($_POST['name']),trim($_POST['phone']),$_POST['type']==='wholesale'?'wholesale':'retail',$_POST['shipping'],trim($_POST['address']),json_encode($items,JSON_UNESCAPED_UNICODE),$total]);
- unset($_SESSION['cart']); page('درخواست ثبت شد','<section class="card">درخواست سفارش ثبت شد. پرداخت آنلاین هنوز فعال نشده است؛ تیم فروش برای هماهنگی با شما تماس می‌گیرد.</section>');
-}
+require __DIR__.'/../app/routes.php';
 if ($path==='/admin') { header('Location: /management', true, 302); exit; }
 if ($path==='/management/setup' && $method==='GET') {
  $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
@@ -117,7 +94,7 @@ if ($path==='/management/setup' && $method==='POST') {
    $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([$id,'initial_setup','ساخت مدیر اصلی']);
    $db->commit();
  }catch(Throwable $e){$db->rollBack();http_response_code(409);page('راه‌اندازی انجام نشد','<section class="card">مدیر اصلی ساخته نشد؛ وضعیت را بررسی کنید.</section>');}
- session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=$id;$_SESSION['admin_role']='superadmin';
+ session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=$id;$_SESSION['admin_role']='superadmin';register_device('admin',$id);
  page('مدیر اصلی ساخته شد','<section class="card"><h2>راه‌اندازی با موفقیت انجام شد</h2><p>اکنون حساب مدیر اصلی فعال است. کلید راه‌اندازی دیگر قابل استفاده نیست.</p><a class="btn" href="/management">ورود به مدیریت</a></section>');
 }
 if ($path==='/management/login' && $method==='GET') {
@@ -126,13 +103,17 @@ if ($path==='/management/login' && $method==='GET') {
 }
 if ($path==='/management/login' && $method==='POST') {
  check_csrf();
+ throttle('admin:'.strtolower(post_text('username')),12);
  $username=trim(post_text('username')); $password=post_text('password');
  $q=$db->prepare('SELECT id,password_hash,role,is_active FROM admin_users WHERE username=? LIMIT 1');$q->execute([$username]);$admin=$q->fetch();
  if($admin && $admin['is_active'] && password_verify($password,(string)$admin['password_hash'])){
-   session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=(int)$admin['id'];$_SESSION['admin_role']=$admin['role'];
+   admin_second_factor($admin);
+   register_device('admin',(int)$admin['id']);$_SESSION['admin']=true;$_SESSION['admin_id']=(int)$admin['id'];$_SESSION['admin_role']=$admin['role'];
    $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$admin['id'],'login','ورود موفق']);
    header('Location: /management');exit;
  }
+ audit('failed_login','ورود ناموفق');
+ notice(null,'ورود ناموفق به مدیریت');
  usleep(350000);
  http_response_code(401);
  page('ورود ناموفق','<section class="card">نام کاربری یا گذرواژه صحیح نیست.</section><p><a href="/management/login">تلاش دوباره</a></p>');
@@ -154,7 +135,7 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
    $products=$db->query('SELECT id,name,sku,stock,retail_price,wholesale_price,active FROM products ORDER BY id DESC LIMIT 100')->fetchAll();
    $body.='<section class="card"><h2>مدیریت محصولات و موجودی</h2><p><small>برای تغییر اطلاعات، فرم ویرایش را باز کنید. غیرفعال‌سازی به‌جای حذف دائمی انجام می‌شود تا سوابق سفارش حفظ شود.</small></p>';
    foreach($products as $p){
-     $body.='<details class="card"><summary>'.e($p['name']).' — موجودی '.(int)$p['stock'].' — '.($p['active']?'فعال':'غیرفعال').'</summary><form method="post" action="/admin/product-update">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input name="name" required value="'.e($p['name']).'" placeholder="نام"><input name="sku" value="'.e((string)$p['sku']).'" placeholder="SKU"><input name="stock" type="number" min="0" required value="'.(int)$p['stock'].'"><input name="retail" type="number" min="0" required value="'.(int)$p['retail_price'].'"><input name="wholesale" type="number" min="0" required value="'.(int)$p['wholesale_price'].'"><button>ذخیره تغییرات</button></form><form method="post" action="/admin/product-toggle">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input type="hidden" name="active" value="'.($p['active']?'0':'1').'"><button>'.($p['active']?'غیرفعال‌کردن':'فعال‌کردن').'</button></form></details>';
+     $body.='<details class="card"><summary>'.e($p['name']).' — موجودی '.(int)$p['stock'].' — '.($p['active']?'فعال':'غیرفعال').'</summary><form method="post" action="/admin/product-update">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input name="name" required value="'.e($p['name']).'" placeholder="نام"><input name="sku" value="'.e((string)$p['sku']).'" placeholder="SKU"><input readonly title="تغییر از بخش گردش موجودی" name="stock" type="number" min="0" required value="'.(int)$p['stock'].'"><input name="retail" type="number" min="0" required value="'.(int)$p['retail_price'].'"><input name="wholesale" type="number" min="0" required value="'.(int)$p['wholesale_price'].'"><button>ذخیره تغییرات</button></form><form method="post" action="/admin/product-toggle">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input type="hidden" name="active" value="'.($p['active']?'0':'1').'"><button>'.($p['active']?'غیرفعال‌کردن':'فعال‌کردن').'</button></form></details>';
    }
    $body.='</section>';
    $body.='<section class="card"><h2>گردش موجودی</h2><p><small>هر اصلاح موجودی به‌صورت تراکنشی ثبت می‌شود و سابقه آن قابل پیگیری است.</small></p>';
@@ -162,7 +143,7 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
    $body.='</section>';
    $customers=$db->query("SELECT id,full_name,phone,customer_type,wholesale_status,business_name,created_at FROM customers ORDER BY id DESC LIMIT 100")->fetchAll();
    $body.='<section class="card"><h2>مدیریت مشتریان و درخواست عمده‌فروشی</h2>';
-   foreach($customers as $c){$body.='<details><summary>'.e($c['full_name']).' — '.e($c['phone']).' — '.e($c['wholesale_status']).'</summary><p>'.e((string)$c['business_name']).'</p><form method="post" action="/admin/customer-wholesale">'.csrf().'<input type="hidden" name="id" value="'.(int)$c['id'].'"><select name="decision"><option value="approved">تأیید مشتری عمده</option><option value="pending">در انتظار بررسی</option><option value="rejected">رد درخواست</option></select><button>ثبت تصمیم</button></form></details>';}
+   foreach($customers as $c){$body.='<details><summary>'.'#'.$c['id'].' '.e($c['full_name']).' — '.e($c['phone']).' — '.e($c['wholesale_status']).'</summary><p>'.e((string)$c['business_name']).'</p>'.(($_SESSION['admin_role']==='superadmin' && val("SELECT 1 FROM files WHERE kind='document' AND owner_id=?",[$c['id']]))?'<a href="/manage/document?id='.$c['id'].'">مدرک</a>':'').'<form method="post" action="/admin/customer-wholesale">'.csrf().'<input type="hidden" name="id" value="'.(int)$c['id'].'"><select name="decision"><option value="approved">تأیید مشتری عمده</option><option value="pending">در انتظار بررسی</option><option value="rejected">رد درخواست</option></select><button>ثبت تصمیم</button></form></details>';}
    if(!$customers)$body.='<p>هنوز مشتری ثبت‌شده‌ای در دفتر مشتریان وجود ندارد.</p>';
    $body.='</section>';
    $orders=$db->query('SELECT id,customer_name,phone,customer_type,shipping_method,total,status,payment_status,created_at FROM orders ORDER BY id DESC LIMIT 100')->fetchAll();
@@ -179,10 +160,10 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
    $body.='<section class="card"><h2>تنظیمات شبکه‌های اجتماعی و پشتیبانی</h2><p><small>لینک‌ها را وارد کنید؛ فقط آدرس‌های HTTPS پذیرفته می‌شوند.</small></p><form method="post" action="/admin/social-settings">'.csrf();
    foreach(['instagram'=>'اینستاگرام','whatsapp'=>'واتساپ','telegram'=>'تلگرام','eitaa'=>'ایتا','rubika'=>'روبیکا','bale'=>'بله'] as $key=>$label){$body.='<label>'.e($label).'</label><input type="url" name="'.e($key).'" value="'.e($social[$key]).'" placeholder="https://...">';}
    $body.='<button>ذخیره تنظیمات ارتباطی</button></form></section><section class="card"><a href="/admin/logout">خروج از مدیریت</a></section>';
- page('پنل مدیریت',$body);
+ panel('پنل مدیریت',$body);
 }
 if ($path==='/admin/login') { header('Location: /management/login', true, 302); exit; }
-if ($path==='/admin/logout' || $path==='/management/logout') { if(isset($_SESSION['admin_id'])){$log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$_SESSION['admin_id'],'logout','خروج']);} $_SESSION=[]; if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);} session_destroy();header('Location: /management/login');exit;}
+if ($path==='/admin/logout' || $path==='/management/logout') { if(isset($_SESSION['admin_id'])){$log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$_SESSION['admin_id'],'logout','خروج']);} if(isset($_SESSION['admin_device'])) sql('DELETE FROM devices WHERE token=?',[$_SESSION['admin_device']]);$_SESSION=[]; if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);} session_destroy();header('Location: /management/login');exit;}
 if ($path==='/admin/category' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
  $name=trim((string)($_POST['name']??''));$slug=strtolower(trim((string)($_POST['slug']??'')));$parent=($_POST['parent_id']??'')!==''?(int)$_POST['parent_id']:null;
@@ -194,7 +175,11 @@ if ($path==='/admin/stock-adjust' && $method==='POST') {
  $id=(int)($_POST['product_id']??0);$delta=(int)($_POST['delta']??0);$reason=(string)($_POST['reason']??'correction');$note=trim((string)($_POST['note']??''));
  if($id<1||$delta===0||abs($delta)>1000000||!in_array($reason,['purchase','return','correction'],true)) page('اطلاعات نامعتبر','<p>مقدار گردش موجودی یا نوع عملیات معتبر نیست.</p>');
  $db->beginTransaction();
- try{$q=$db->prepare('UPDATE products SET stock=stock+?,updated_at=NOW() WHERE id=? AND stock+?>=0 RETURNING stock');$q->execute([$delta,$id,$delta]);if(!$q->fetch())throw new RuntimeException('موجودی نمی‌تواند منفی شود یا محصول وجود ندارد.');$q=$db->prepare('INSERT INTO stock_movements(product_id,quantity_delta,reason,note) VALUES(?,?,?,?)');$q->execute([$id,$delta,$reason,$note]);$db->commit();}catch(Throwable $e){$db->rollBack();page('خطا در اصلاح موجودی','<p>'.e($e->getMessage()).'</p>');}
+ $stock=val('SELECT stock FROM products WHERE id=? FOR UPDATE',[$id]);
+ $tracked=val('SELECT COALESCE(SUM(quantity),0) FROM lots WHERE product_id=?',[$id]);
+ if($stock===false || $stock+$delta<$tracked) fail('برای تغییر بچ از بخش انبار استفاده کنید.',409);
+ move_stock($id,$delta,$reason,'manual',$note);
+ $db->commit();
  header('Location: /admin');exit;
 }
 if ($path==='/admin/customer-wholesale' && $method==='POST') {
@@ -206,8 +191,11 @@ if ($path==='/admin/product-update' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
  $id=max(0,(int)($_POST['id']??0));$name=trim((string)($_POST['name']??''));$sku=trim((string)($_POST['sku']??''));$stock=max(0,(int)($_POST['stock']??0));$retail=max(0,(int)($_POST['retail']??0));$wholesale=max(0,(int)($_POST['wholesale']??0));
  if($id<1||$name==='') page('اطلاعات نامعتبر','<p>نام و شناسه محصول الزامی است.</p>');
- $q=$db->prepare('UPDATE products SET name=?,sku=?,stock=?,retail_price=?,wholesale_price=?,updated_at=NOW() WHERE id=?');
- $q->execute([$name,$sku!==''?$sku:null,$stock,$retail,$wholesale,$id]);header('Location: /admin');exit;
+ if($retail>1000000000000 || $wholesale>1000000000000) fail();
+ $changed=sql('UPDATE products SET name=?,sku=?,retail_price=?,wholesale_price=?,updated_at=NOW() WHERE id=? AND ?::bigint>=ceil(cost::numeric*(100+floor_pct)/100)',
+     [$name,$sku!==''?$sku:null,$retail,$wholesale,$id,$retail]);
+ if(!$changed->rowCount()) fail('قیمت کمتر از کف مجاز است یا محصول پیدا نشد.');
+ go('/admin');
 }
 if ($path==='/admin/product-toggle' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
@@ -219,9 +207,7 @@ if ($path==='/admin/product-toggle' && $method==='POST') {
 }
 if ($path==='/admin/order-status' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
- $allowed=['pending','confirmed','processing','shipped','completed','cancelled'];$status=(string)($_POST['status']??'pending');
- if(!in_array($status,$allowed,true)) page('وضعیت نامعتبر','<p>وضعیت سفارش معتبر نیست.</p>');
- $q=$db->prepare('UPDATE orders SET status=? WHERE id=?');$q->execute([$status,(int)($_POST['id']??0)]);header('Location: /admin');exit;
+ order_state(num('id',1),field('status'));go('/admin');
 }
 if ($path==='/admin/social-settings' && $method==='POST') {
  check_csrf();
@@ -243,5 +229,12 @@ if ($path==='/admin/social-settings' && $method==='POST') {
  $db->commit();
  header('Location: /admin'); exit;
 }
-if ($path==='/admin/product' && $method==='POST') {check_csrf();if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}$s=$db->prepare('INSERT INTO products(category_id,sku,name,description,category,unit,stock,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?,?)');$categoryId=($_POST['category_id']??'')!==''?(int)$_POST['category_id']:null;$s->execute([$categoryId,$_POST['sku']?:null,trim($_POST['name']),trim($_POST['description']),trim($_POST['category']),trim($_POST['unit'])?:'عدد',max(0,(int)$_POST['stock']),max(0,(int)$_POST['retail']),max(0,(int)$_POST['wholesale'])]);header('Location: /admin');exit;}
+if ($path==='/admin/product' && $method==='POST') {
+ $db->beginTransaction();
+ $pid=val('INSERT INTO products(category_id,sku,name,description,category,unit,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?) RETURNING id',
+    [num('category_id',0,1000000000,0)?:null,field('sku',80,false)?:null,field('name',240),field('description',12000,false),
+     field('category',160,false),field('unit',80,false)?:'عدد',num('retail'),num('wholesale',0,1000000000000,0)]);
+ if($stock=num('stock',0,1000000,0)) move_stock($pid,$stock,'opening','opening');
+ $db->commit();go('/admin');
+}
 http_response_code(404); page('صفحه پیدا نشد','<p>مسیر درخواستی وجود ندارد.</p>');
