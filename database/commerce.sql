@@ -17,6 +17,7 @@ ALTER TABLE customers
  ADD COLUMN cart jsonb NOT NULL DEFAULT '{}',
  ADD COLUMN cart_time timestamptz;
 ALTER TABLE orders
+ ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now(),
  ADD COLUMN reserved boolean NOT NULL DEFAULT false,
  ADD COLUMN freight bigint NOT NULL DEFAULT 0,
  ADD COLUMN delivery text NOT NULL DEFAULT '',
@@ -26,8 +27,6 @@ ALTER TABLE orders
  ADD COLUMN goods_cost bigint NOT NULL DEFAULT 0,
  ADD COLUMN shipping_cost bigint NOT NULL DEFAULT 0,
  ADD COLUMN reward bigint NOT NULL DEFAULT 0;
-CREATE UNIQUE INDEX payment_reference ON payment_transactions(provider,provider_reference)
- WHERE provider_reference IS NOT NULL AND provider_reference <> '' AND status='paid' AND id > 0;
 CREATE TABLE lots(
  id bigserial PRIMARY KEY, product_id bigint NOT NULL REFERENCES products,
  warehouse text NOT NULL, batch text NOT NULL, serial text, manufactured date, expires date,
@@ -68,6 +67,8 @@ CREATE TABLE notices(id bigserial PRIMARY KEY, customer_id bigint REFERENCES cus
 CREATE TABLE jobs(id bigserial PRIMARY KEY, kind text NOT NULL, state text DEFAULT 'queued', detail text DEFAULT '',
  created_at timestamptz DEFAULT now(), finished_at timestamptz);
 CREATE UNIQUE INDEX one_job ON jobs(kind) WHERE state IN ('queued','running');
+CREATE TABLE imports(provider text,remote_id text,items jsonb NOT NULL,created_at timestamptz DEFAULT now(), PRIMARY KEY(provider,remote_id));
+CREATE TABLE dispatch(id bigserial PRIMARY KEY,kind text,order_id bigint REFERENCES orders, state text DEFAULT 'new',created_at timestamptz DEFAULT now());
 CREATE TABLE drafts(id bigserial PRIMARY KEY,product_id bigint REFERENCES products,body text,created_at timestamptz DEFAULT now());
 CREATE VIEW catalog AS SELECT p.*, p.stock - COALESCE((SELECT sum(quantity) FROM lots WHERE product_id=p.id AND expires<CURRENT_DATE),0) AS available,
  EXISTS(SELECT FROM files WHERE kind='image' AND owner_id=p.id) AS picture FROM products p;

@@ -31,7 +31,7 @@ jobs:
           grep -q 'admin_users' app/bootstrap.php
       - name: Installer shell syntax
         run: |
-          bash -n scripts/install.sh
+          for file in scripts/*.sh tests/*.sh; do bash -n "$file"; done
           bash -n scripts/update.sh
           bash -n scripts/backup.sh
           bash -n scripts/uninstall.sh
