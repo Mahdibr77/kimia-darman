@@ -1,5 +1,16 @@
 <?php
 declare(strict_types=1);
+require __DIR__ . '/../app/bootstrap.php';
+// Probe the web server and schema without creating sessions or running migrations.
+if (($_SERVER['REQUEST_URI'] ?? '') === '/healthz') {
+  try {
+    connect_db()->query('SELECT id FROM products LIMIT 0');
+    echo 'ready';
+  } catch (Throwable $error) {
+    http_response_code(503);
+  }
+  exit;
+}
 ini_set('session.use_strict_mode','1');
 ini_set('session.cookie_httponly','1');
 ini_set('session.cookie_samesite','Strict');
@@ -8,7 +19,6 @@ session_start();
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('X-Frame-Options: DENY');
-require __DIR__ . '/../app/bootstrap.php';
 $db = db();
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -46,7 +56,16 @@ function page(string $title, string $body): never {
   </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته'.social_links().'</footer></html>'; exit;
 }
 function csrf(): string { return '<input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">'; }
-function check_csrf(): void { if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) { http_response_code(419); page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>'); } }
+function post_text(string $key): string {
+  $value = $_POST[$key] ?? '';
+  return is_string($value) && !str_contains($value, "\0") && preg_match('//u', $value) ? $value : '';
+}
+function check_csrf(): void {
+  if (!hash_equals($_SESSION['csrf'], post_text('csrf'))) {
+    http_response_code(403);
+    page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>');
+  }
+}
 if ($path === '/' && $method === 'GET') {
  $rows=$db->query('SELECT * FROM products WHERE active=true ORDER BY id DESC')->fetchAll();
  $body='<p>فروش عمده و خرده محصولات کیمیا درمان</p><div class="grid">';
@@ -73,16 +92,21 @@ if ($path==='/admin') { header('Location: /management', true, 302); exit; }
 if ($path==='/management/setup' && $method==='GET') {
  $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
  if($count>0){header('Location: /management/login');exit;}
- $body='<section class="card" style="max-width:520px;margin:35px auto"><h2>راه‌اندازی اولیه مدیر اصلی</h2><p>این مرحله فقط یک‌بار انجام می‌شود. کلید راه‌اندازی را از خروجی نصب سرور وارد کنید.</p><form method="post" action="/management/setup">'.csrf().'<label>کلید راه‌اندازی</label><input name="setup_token" type="password" autocomplete="off" required><label>نام کاربری مدیر اصلی</label><input name="username" required minlength="4" maxlength="80" pattern="[A-Za-z0-9._-]+"><label>گذرواژه مدیر اصلی</label><input id="admin-password" name="password" type="password" required minlength="14" autocomplete="new-password"><button type="button" onclick="const a=new Uint8Array(24);crypto.getRandomValues(a);document.getElementById(\'admin-password\').value=Array.from(a,x=>x.toString(16).padStart(2,\'0\')).join(\'\');document.getElementById(\'admin-password\').type=\'text\';">تولید خودکار رمز قوی</button><p><small>رمز حداقل ۱۴ نویسه؛ پس از تولید، آن را در مدیر رمزعبور امن ذخیره کنید.</small></p><button type="submit">ساخت مدیر اصلی و قفل‌کردن ثبت‌نام اولیه</button></form></section>';
+ $body='<section class="card" style="max-width:520px;margin:35px auto"><h2>راه‌اندازی اولیه مدیر اصلی</h2><p>این مرحله فقط یک‌بار انجام می‌شود. کلید راه‌اندازی را از خروجی نصب سرور وارد کنید.</p><form method="post" action="/management/setup">'.csrf().'<label>کلید راه‌اندازی</label><input name="setup_token" type="password" autocomplete="off" required><label>نام کاربری مدیر اصلی</label><input name="username" required minlength="4" maxlength="80" pattern="[A-Za-z0-9._\-]+"><label>گذرواژه مدیر اصلی</label><input id="admin-password" name="password" type="password" required minlength="14" autocomplete="new-password"><button type="button" onclick="const a=new Uint8Array(24);crypto.getRandomValues(a);document.getElementById(\'admin-password\').value=Array.from(a,x=>x.toString(16).padStart(2,\'0\')).join(\'\');document.getElementById(\'admin-password\').type=\'text\';">تولید خودکار رمز قوی</button><p><small>رمز حداقل ۱۴ نویسه و حداکثر ۷۲ بایت باشد.  پس از تولید، آن را در مدیر رمزعبور امن ذخیره کنید.</small></p><button type="submit">ساخت مدیر اصلی و قفل‌کردن ثبت‌نام اولیه</button></form></section>';
  page('راه‌اندازی مدیر اصلی',$body);
 }
 if ($path==='/management/setup' && $method==='POST') {
  check_csrf();
  $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
- $token=(string)($_POST['setup_token']??'');$expected=(string)(getenv('ADMIN_SETUP_TOKEN')?:'');
- $username=trim((string)($_POST['username']??''));$password=(string)($_POST['password']??'');
- if($count>0 || $expected==='' || !hash_equals($expected,$token)) {http_response_code(403);page('راه‌اندازی مجاز نیست','<section class="card">کلید راه‌اندازی نامعتبر است یا مدیر قبلاً ساخته شده است.</section>');}
- if(!preg_match('/^[A-Za-z0-9._-]{4,80}$/',$username)||strlen($password)<14) page('اطلاعات نامعتبر','<section class="card">نام کاربری باید حداقل ۴ نویسه و رمز عبور حداقل ۱۴ نویسه باشد.</section>');
+ $token=post_text('setup_token');$expected=(string)(getenv('ADMIN_SETUP_TOKEN')?:'');
+ $username=trim(post_text('username')); $password=post_text('password');
+ if($count>0 || $expected==='' || $expected==='REPLACE_WITH_A_LONG_RANDOM_ONE_TIME_SETUP_KEY' || !hash_equals($expected,$token)) {http_response_code(403);page('راه‌اندازی مجاز نیست','<section class="card">کلید راه‌اندازی نامعتبر است یا مدیر قبلاً ساخته شده است.</section>');}
+ // PHP 8.3 uses bcrypt. Count Unicode characters for the minimum and bytes for its input limit.
+ if (!preg_match('/^[A-Za-z0-9._-]{4,80}$/D', $username)
+     || strlen($password) > 72 || !preg_match('/\A.{14,}\z/us', $password)) {
+   http_response_code(422);
+   page('اطلاعات نامعتبر','<section class="card">نام کاربری باید ۴ تا ۸۰ نویسه شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد. رمز عبور باید حداقل ۱۴ نویسه و حداکثر ۷۲ بایت باشد.</section>');
+ }
  $db->beginTransaction();
  try{
    $db->query("SELECT pg_advisory_xact_lock(734821)");
@@ -102,7 +126,7 @@ if ($path==='/management/login' && $method==='GET') {
 }
 if ($path==='/management/login' && $method==='POST') {
  check_csrf();
- $username=trim((string)($_POST['username']??''));$password=(string)($_POST['password']??'');
+ $username=trim(post_text('username')); $password=post_text('password');
  $q=$db->prepare('SELECT id,password_hash,role,is_active FROM admin_users WHERE username=? LIMIT 1');$q->execute([$username]);$admin=$q->fetch();
  if($admin && $admin['is_active'] && password_verify($password,(string)$admin['password_hash'])){
    session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=(int)$admin['id'];$_SESSION['admin_role']=$admin['role'];
@@ -115,8 +139,6 @@ if ($path==='/management/login' && $method==='POST') {
 }
 if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn(); header('Location: '.($count===0?'/management/setup':'/management/login')); exit; }
 if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===true)) {
- $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز مدیریت از تنظیمات امن سرور خوانده می‌شود.</small></section>';
- if(($_SESSION['admin']??false)===true){
    $stats=$db->query("SELECT (SELECT COUNT(*) FROM products) AS products,(SELECT COUNT(*) FROM products WHERE active=true) AS active_products,(SELECT COUNT(*) FROM orders) AS orders,(SELECT COUNT(*) FROM orders WHERE status='pending') AS pending_orders,(SELECT COALESCE(SUM(total),0) FROM orders WHERE payment_status='paid') AS paid_total")->fetch();
    $body='<section class="grid">';
    foreach(['کل محصولات'=>$stats['products'],'محصولات فعال'=>$stats['active_products'],'کل سفارش‌ها'=>$stats['orders'],'سفارش‌های در انتظار'=>$stats['pending_orders'],'مجموع پرداخت تأییدشده (ریال)'=>number_format((int)$stats['paid_total'])] as $label=>$value){$body.='<div class="card"><small>'.e($label).'</small><h2>'.e((string)$value).'</h2></div>';}
@@ -157,7 +179,6 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
    $body.='<section class="card"><h2>تنظیمات شبکه‌های اجتماعی و پشتیبانی</h2><p><small>لینک‌ها را وارد کنید؛ فقط آدرس‌های HTTPS پذیرفته می‌شوند.</small></p><form method="post" action="/admin/social-settings">'.csrf();
    foreach(['instagram'=>'اینستاگرام','whatsapp'=>'واتساپ','telegram'=>'تلگرام','eitaa'=>'ایتا','rubika'=>'روبیکا','bale'=>'بله'] as $key=>$label){$body.='<label>'.e($label).'</label><input type="url" name="'.e($key).'" value="'.e($social[$key]).'" placeholder="https://...">';}
    $body.='<button>ذخیره تنظیمات ارتباطی</button></form></section><section class="card"><a href="/admin/logout">خروج از مدیریت</a></section>';
- }
  page('پنل مدیریت',$body);
 }
 if ($path==='/admin/login') { header('Location: /management/login', true, 302); exit; }
@@ -190,7 +211,11 @@ if ($path==='/admin/product-update' && $method==='POST') {
 }
 if ($path==='/admin/product-toggle' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
- $q=$db->prepare('UPDATE products SET active=?,updated_at=NOW() WHERE id=?');$q->execute([($_POST['active']??'0')==='1',(int)($_POST['id']??0)]);header('Location: /admin');exit;
+ $q=$db->prepare('UPDATE products SET active=?,updated_at=NOW() WHERE id=?');
+ $q->bindValue(1, post_text('active')==='1', PDO::PARAM_BOOL);
+ $q->bindValue(2, (int)post_text('id'), PDO::PARAM_INT);
+ $q->execute();
+ header('Location: /admin');exit;
 }
 if ($path==='/admin/order-status' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
@@ -202,14 +227,20 @@ if ($path==='/admin/social-settings' && $method==='POST') {
  check_csrf();
  if (($_SESSION['admin']??false)!==true) { http_response_code(403); page('دسترسی غیرمجاز',''); }
  $allowed=['instagram','whatsapp','telegram','eitaa','rubika','bale'];
- $save=$db->prepare('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=NOW()');
+ $values = [];
  foreach($allowed as $key){
    $value=trim((string)($_POST[$key]??''));
    if($value!=='' && (strlen($value)>500 || !filter_var($value,FILTER_VALIDATE_URL) || strtolower((string)parse_url($value,PHP_URL_SCHEME))!=='https' || !parse_url($value,PHP_URL_HOST))){
      http_response_code(422); page('آدرس نامعتبر','<p>لینک هر شبکه باید یک آدرس معتبر HTTPS باشد.</p><p><a href="/admin">بازگشت به مدیریت</a></p>');
    }
-   $save->execute(['social_'.$key,$value]);
+   $values['social_'.$key] = $value;
  }
+ $db->beginTransaction();
+ $save=$db->prepare('INSERT INTO site_settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value, updated_at=NOW()');
+ foreach ($values as $key => $value) {
+   $save->execute([$key, $value]);
+ }
+ $db->commit();
  header('Location: /admin'); exit;
 }
 if ($path==='/admin/product' && $method==='POST') {check_csrf();if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}$s=$db->prepare('INSERT INTO products(category_id,sku,name,description,category,unit,stock,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?,?)');$categoryId=($_POST['category_id']??'')!==''?(int)$_POST['category_id']:null;$s->execute([$categoryId,$_POST['sku']?:null,trim($_POST['name']),trim($_POST['description']),trim($_POST['category']),trim($_POST['unit'])?:'عدد',max(0,(int)$_POST['stock']),max(0,(int)$_POST['retail']),max(0,(int)$_POST['wholesale'])]);header('Location: /admin');exit;}

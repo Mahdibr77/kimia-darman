@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
+function connect_db(): PDO {
+ $host=getenv('DB_HOST')?:'db';$name=getenv('DB_NAME')?:'kimia';$user=getenv('DB_USER')?:'kimia';$pass=getenv('DB_PASSWORD')?:'';
+ return new PDO("pgsql:host=$host;dbname=$name",$user,$pass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+}
 function db(): PDO {
  static $pdo=null; if($pdo instanceof PDO)return $pdo;
- $host=getenv('DB_HOST')?:'db';$name=getenv('DB_NAME')?:'kimia';$user=getenv('DB_USER')?:'kimia';$pass=getenv('DB_PASSWORD')?:'';
- $pdo=new PDO("pgsql:host=$host;dbname=$name",$user,$pass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+ $pdo=connect_db();
  $pdo->exec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS password_hash TEXT;
    CREATE TABLE IF NOT EXISTS admin_users (
      id BIGSERIAL PRIMARY KEY,
