@@ -25,7 +25,7 @@ jobs:
           grep -q '/management/login' public/index.php
           grep -q 'password_verify' public/index.php
           grep -q '/management/setup' public/index.php
-          grep -q 'ADMIN_SETUP_TOKEN' scripts/install.sh
+          grep -q 'ADMIN_SETUP_TOKEN' scripts/ensure-setup-key.sh
           grep -q 'تولید خودکار رمز قوی' public/index.php
           grep -q 'admin_users' app/bootstrap.php
       - name: Installer shell syntax
@@ -35,11 +35,13 @@ jobs:
           bash -n scripts/backup.sh
           bash -n scripts/uninstall.sh
           bash -n tests/smoke.sh
+          bash -n scripts/ensure-setup-key.sh
+          bash tests/setup-key.sh
       - name: Compose validation
         run: |
           cp .env.example .env
-          sed -i 's/REPLACE_WITH_LONG_RANDOM_SECRET/ci-db-secret/;s/REPLACE_WITH_A_LONG_RANDOM_ONE_TIME_SETUP_KEY/ci-setup-token/' .env
-          docker compose config --quiet
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 32)/;s/^ADMIN_SETUP_TOKEN=.*/ADMIN_SETUP_TOKEN=$(openssl rand -hex 32)/" .env
+          bash tests/smoke.sh
       - name: Build and runtime smoke test
         run: |
           cat > compose.ci.yml <<'YAML'
@@ -49,7 +51,6 @@ jobs:
                 - "127.0.0.1:18080:80"
           YAML
           docker compose -f docker-compose.yml -f compose.ci.yml build app
-          docker compose -f docker-compose.yml -f compose.ci.yml up -d db app
           cleanup() {
             status=$?
             if [ "$status" -ne 0 ]; then
@@ -60,6 +61,7 @@ jobs:
             return "$status"
           }
           trap cleanup EXIT
+          docker compose -f docker-compose.yml -f compose.ci.yml up -d --wait --wait-timeout 180 db app
           ok=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/ >/tmp/kimia-home.html; then ok=1; break; fi
@@ -73,4 +75,5 @@ jobs:
           grep -q 'کیمیا درمان' /tmp/kimia-home.html
           curl -fLsS http://127.0.0.1:18080/management >/tmp/kimia-admin.html
           grep -q 'راه‌اندازی اولیه مدیر اصلی' /tmp/kimia-admin.html
-          docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color app db
+          export ADMIN_SETUP_TOKEN="$(sed -n 's/^ADMIN_SETUP_TOKEN=//p' .env)"
+          python3 tests/runtime.py

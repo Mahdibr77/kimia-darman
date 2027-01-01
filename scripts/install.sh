@@ -21,7 +21,7 @@ apt-get install -y ca-certificates curl openssl dnsutils gnupg tar
 echo "[2/8] Installing Docker Engine and Compose..."
 if ! docker compose version >/dev/null 2>&1; then
   install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/docker.gpg
   chmod 0644 /etc/apt/keyrings/docker.gpg
   . /etc/os-release
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
@@ -34,7 +34,7 @@ echo "[3/8] Downloading the latest main branch source..."
 curl -fL --retry 4 --retry-delay 2 "$REPO" -o "$TMP_DIR/source.tar.gz"
 mkdir "$TMP_DIR/source"
 tar -xzf "$TMP_DIR/source.tar.gz" --strip-components=1 -C "$TMP_DIR/source"
-for required in docker-compose.yml Dockerfile Caddyfile .env.example public/index.php app/bootstrap.php database/init.sql; do
+for required in docker-compose.yml Dockerfile Caddyfile .env.example public/index.php app/bootstrap.php database/init.sql scripts/ensure-setup-key.sh; do
   [[ -f "$TMP_DIR/source/$required" ]] || { echo "Missing required project file: $required"; exit 1; }
 done
 
@@ -42,7 +42,7 @@ if [[ -d "$APP_DIR" ]]; then
   echo "Existing installation found at $APP_DIR."
   read -rp "Replace application files? Existing .env and Docker volumes will be preserved. Type REPLACE: " confirm <&3
   [[ "$confirm" == "REPLACE" ]] || { echo "Cancelled."; exit 1; }
-  cp -a "$APP_DIR/.env" "$TMP_DIR/existing.env" 2>/dev/null || true
+  if [[ -f "$APP_DIR/.env" ]]; then cp -a "$APP_DIR/.env" "$TMP_DIR/existing.env"; fi
 else
   mkdir -p "$APP_DIR"
 fi
@@ -53,7 +53,7 @@ echo "[4/8] Collecting domain and certificate email..."
 read -rp "Domain (e.g. shop.example.com): " DOMAIN <&3
 [[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain."; exit 1; }
 read -rp "Email for HTTPS certificate renewal: " ACME_EMAIL <&3
-[[ "$ACME_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "Invalid email."; exit 1; }
+[[ "$ACME_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Invalid email."; exit 1; }
 
 echo "[5/8] Checking DNS and public web ports..."
 SERVER_IP="$(curl -4fsS https://api.ipify.org)"
@@ -69,14 +69,13 @@ if [[ -f "$TMP_DIR/existing.env" ]]; then
   echo "Preserved existing .env configuration."
 else
   DB_PASSWORD="$(openssl rand -hex 32)"
-  ADMIN_SETUP_TOKEN="$(openssl rand -hex 32)"
+  install -m 0600 /dev/null .env
   cat > .env <<EOF
 DOMAIN=$DOMAIN
 ACME_EMAIL=$ACME_EMAIL
 DB_NAME=kimia
 DB_USER=kimia
 DB_PASSWORD=$DB_PASSWORD
-ADMIN_SETUP_TOKEN=$ADMIN_SETUP_TOKEN
 INSTAGRAM_URL=
 WHATSAPP_URL=
 TELEGRAM_URL=
@@ -84,12 +83,11 @@ EITAA_URL=
 RUBIKA_URL=
 BALE_URL=
 EOF
-  echo
-  echo "IMPORTANT — save this one-time management setup key securely:"
-  echo "Setup key: $ADMIN_SETUP_TOKEN"
-  echo "Open https://$DOMAIN/management to create your own admin username and password."
-  echo
 fi
+
+# Generate ADMIN_SETUP_TOKEN on new and legacy installs only.
+bash scripts/ensure-setup-key.sh
+echo "Open https://$DOMAIN/management after installation to manage your account."
 
 # Refresh domain/email if this is an existing installation too.
 sed -i "s|^DOMAIN=.*|DOMAIN=$DOMAIN|; s|^ACME_EMAIL=.*|ACME_EMAIL=$ACME_EMAIL|" .env
@@ -100,12 +98,11 @@ chown -R root:root "$APP_DIR"
 find "$APP_DIR/scripts" -type f -name '*.sh' -exec chmod 0755 {} \;
 chmod 0644 "$APP_DIR/Caddyfile" "$APP_DIR/docker-compose.yml" "$APP_DIR/Dockerfile"
 chmod 0644 "$APP_DIR/public/index.php" "$APP_DIR/app/bootstrap.php"
-install -d -o root -g root -m 0750 /var/backups/kimia-darman
+install -d -o root -g root -m 0700 /var/backups/kimia-darman
 
 echo "[7/8] Validating Compose configuration and starting services..."
 docker compose config --quiet
-docker compose up -d --build
-sleep 8
+docker compose up -d --build --wait --wait-timeout 180
 docker compose ps
 
 echo "[8/8] Installation command completed."
