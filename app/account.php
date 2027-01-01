@@ -83,13 +83,17 @@ function account_routes(string $path,string $method): void {
             case '/account/watch':
                 $pid=num('id',1);
                 if(post_text('remove')) sql('DELETE FROM watches WHERE product_id=? AND customer_id=?',[$pid,$id]);
-                else sql('INSERT INTO watches SELECT ?,id,retail_price,available FROM catalog WHERE id=? AND active ON CONFLICT DO NOTHING',[$id,$pid]);
+                else sql('INSERT INTO watches SELECT ?,id,retail_price,available FROM catalog WHERE id=? AND active AND price_text=\'\' ON CONFLICT DO NOTHING',[$id,$pid]);
                 break;
             case '/account/repeat':
                 $order=val('SELECT items FROM orders WHERE id=? AND customer_id=?',[num('id',1),$id]);
                 if(!$order) fail('سفارش یافت نشد.',404);
                 $cart=[];
-                foreach(json_decode($order,true) as $l) $cart[$l['id']]=$l['qty'];
+                foreach(json_decode($order,true) as $l){
+                    if(!val("SELECT id FROM catalog WHERE id=? AND active AND price_text=''",[$l['id']]))
+                        fail('این سفارش شامل کالای غیرفعال یا نیازمند استعلام است.',409);
+                    $cart[$l['id']]=$l['qty'];
+                }
                 cart_save($cart);go('/cart');
             case '/account/import':
                 if($c['wholesale_status']!=='approved') fail('فقط مشتری عمده',403);
@@ -99,8 +103,8 @@ function account_routes(string $path,string $method): void {
                     $sku=trim(str_replace("\xEF\xBB\xBF",'',$r[0]??''));
                     if(strtolower($sku)==='sku' && strtolower(trim($r[1]??''))==='qty') continue;
                     if(count($cart)>=100) fail('حداکثر ۱۰۰ ردیف مجاز است.');
-                    $p=row('SELECT id,available FROM catalog WHERE sku=? AND active',[$sku]);
-                    if(!$p || !preg_match('/^[1-9][0-9]{0,4}$/D',$r[1]??'') || isset($cart[$p['id']]) || $r[1]>$p['available']) fail('شناسه تکراری، ناشناخته یا تعداد نامعتبر است.');
+                    $p=row('SELECT id,available FROM catalog WHERE sku=? AND active AND price_text=\'\'',[$sku]);
+                    if(!$p || !preg_match('/^[1-9][0-9]{0,4}$/D',$r[1]??'') || isset($cart[$p['id']]) || $r[1]>$p['available']) fail('شناسه تکراری یا ناشناخته است، کالا نیاز به استعلام دارد یا تعداد نامعتبر است.');
                     $cart[$p['id']]=(int)$r[1];
                 }
                 if(!$cart) fail();
@@ -132,7 +136,7 @@ function account_routes(string $path,string $method): void {
     $body.=card('سفارش‌ها',$orders?:'هنوز سفارشی ندارید.');
     $watch='';
     foreach(sql('SELECT p.*,w.price,w.stock AS old_stock FROM watches w JOIN catalog p ON p.id=w.product_id WHERE w.customer_id=? AND p.active',[$id]) as $p)
-        $watch.='<a href="/product?id='.$p['id'].'">'.e($p['name']).'</a>'.($p['retail_price']<$p['price']?' • افت قیمت':'').(!$p['old_stock'] && $p['available']?' • دوباره موجود شد':'').
+        $watch.='<a href="/product?id='.$p['id'].'">'.e($p['name']).'</a>'.($p['price_text']!==''?' • '.e($p['price_text']):($p['retail_price']<$p['price']?' • افت قیمت':'')).(!$p['old_stock'] && $p['available']?' • دوباره موجود شد':'').
             form('/account/watch',input('remove','',1,'hidden'),'حذف از علاقه‌مندی‌ها',$p['id']);
     $body.=card('علاقه‌مندی‌ها و هشدار قیمت',$watch?:'در صفحه محصول، پیگیری را فعال کنید.');
     $body.=report('نشانی‌ها',['عنوان','نشانی','کد پستی'],sql('SELECT title,address,postal_code FROM customer_addresses WHERE customer_id=?',[$id])).

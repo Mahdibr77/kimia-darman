@@ -70,6 +70,30 @@ function check_csrf(): void {
     page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>');
   }
 }
+function display_fields(array $p=[]): string {
+    $text=$p['price_text']??'';
+    return '<fieldset class="price-editor"><legend>نمایش زیر نام محصول</legend><label>نوع نمایش'.
+        select_box('price_mode',['price'=>'قیمت عددی','text'=>'متن دلخواه'],$text===''?'price':'text').'</label>'.
+        '<div data-amounts>'.input('retail','قیمت خرده (ریال)',$p['retail_price']??'','number','min="0" max="1000000000000"').
+        input('wholesale','قیمت عمده (ریال)',$p['wholesale_price']??0,'number','min="0" max="1000000000000"').'</div>'.
+        '<div data-caption>'.input('price_text','متن جایگزین قیمت',$text,'text','maxlength="60" placeholder="مثلاً تماس بگیرید"').
+        '<small>تا وقتی این متن نمایش داده می‌شود، خرید مستقیم و نمایش قیمت خرده و عمده غیرفعال است.</small></div></fieldset>'.
+        input('file','تصویر محصول (اختیاری، حداکثر ۲ مگابایت)','','file','accept="image/png,image/jpeg,image/webp"');
+}
+
+function price_caption(): string {
+    $mode=$_POST['price_mode']??'price';
+    if($mode==='price') return '';
+    if($mode!=='text') fail();
+    $text=field('price_text',60,false);
+    if(!preg_match('/[^\\s\\p{Z}\\p{C}]/u',$text)) fail('متن جایگزین قیمت را وارد کنید.');
+    return $text;
+}
+
+function optional_product_photo(int $id): void {
+    if(($_FILES['file']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE) store_document('image',$id);
+}
+
 require __DIR__.'/../app/routes.php';
 if ($path==='/admin') { header('Location: /management', true, 302); exit; }
 if ($path==='/management/setup' && $method==='GET') {
@@ -132,19 +156,22 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
    foreach(['کل محصولات'=>$stats['products'],'محصولات فعال'=>$stats['active_products'],'کل سفارش‌ها'=>$stats['orders'],'سفارش‌های در انتظار'=>$stats['pending_orders'],'مجموع پرداخت تأییدشده (ریال)'=>number_format((int)$stats['paid_total'])] as $label=>$value){$body.='<div class="card"><small>'.e($label).'</small><h2>'.e((string)$value).'</h2></div>';}
    $body.='</section>';
    $categories=$db->query('SELECT id,name FROM categories WHERE active=true ORDER BY sort_order,name')->fetchAll();
-   $body.='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product">'.csrf().'<input name="name" required maxlength="240" placeholder="نام محصول"><input name="sku" maxlength="80" placeholder="SKU (اختیاری)"><select name="category_id"><option value="">بدون دسته‌بندی</option>'.implode('',array_map(fn($c)=>'<option value="'.(int)$c['id'].'">'.e($c['name']).'</option>',$categories)).'</select><input name="category" maxlength="160" placeholder="عنوان دسته‌بندی نمایشی (اختیاری)"><input name="unit" maxlength="80" placeholder="واحد"><input name="stock" type="number" min="0" value="0" required placeholder="موجودی"><input name="retail" type="number" min="0" value="0" required placeholder="قیمت خرده (ریال)"><input name="wholesale" type="number" min="0" value="0" required placeholder="قیمت عمده (ریال)"><textarea name="description" placeholder="توضیحات محصول"></textarea><button>ثبت محصول</button></form></section>';
+   $body.='<section class="card"><h2>افزودن محصول</h2><form method="post" action="/admin/product" enctype="multipart/form-data">'.csrf().'<input name="name" required maxlength="240" placeholder="نام محصول"><input name="sku" maxlength="80" placeholder="SKU (اختیاری)"><select name="category_id"><option value="">بدون دسته‌بندی</option>'.implode('',array_map(fn($c)=>'<option value="'.(int)$c['id'].'">'.e($c['name']).'</option>',$categories)).'</select><input name="category" maxlength="160" placeholder="عنوان دسته‌بندی نمایشی (اختیاری)"><input name="unit" maxlength="80" placeholder="واحد"><input name="stock" type="number" min="0" value="0" required placeholder="موجودی">'.display_fields().'<textarea name="description" placeholder="توضیحات محصول"></textarea><button>ثبت محصول</button></form></section>';
    $categories=$db->query('SELECT c.id,c.name,c.slug,p.name AS parent_name FROM categories c LEFT JOIN categories p ON p.id=c.parent_id ORDER BY c.sort_order,c.name')->fetchAll();
    $body.='<section class="card"><h2>دسته‌بندی‌ها</h2><form method="post" action="/admin/category">'.csrf().'<input name="name" required maxlength="180" placeholder="نام دسته‌بندی"><input name="slug" required maxlength="200" placeholder="شناسه انگلیسی یکتا (slug)"><select name="parent_id"><option value="">بدون والد (دسته اصلی)</option>';
    foreach($categories as $c){$body.='<option value="'.(int)$c['id'].'">'.e($c['name']).'</option>';}
    $body.='</select><button>افزودن دسته‌بندی</button></form><ul>';
    foreach($categories as $c){$body.='<li>'.e($c['name']).' — '.e((string)$c['slug']).($c['parent_name']?' (زیرمجموعه '.e($c['parent_name']).')':'').'</li>';}
    $body.='</ul></section>';
-   $products=$db->query('SELECT id,name,sku,stock,retail_price,wholesale_price,active FROM products ORDER BY id DESC LIMIT 100')->fetchAll();
+   $productPage=listing_page();
+   $products=sql('SELECT id,name,sku,stock,retail_price,wholesale_price,price_text,active FROM products ORDER BY id DESC LIMIT 101 OFFSET ?', [($productPage-1)*100])->fetchAll();
+   $pages=pagination('/management',$productPage,count($products)>100);
+   $products=array_slice($products,0,100);
    $body.='<section class="card"><h2>مدیریت محصولات و موجودی</h2><p><small>برای تغییر اطلاعات، فرم ویرایش را باز کنید. غیرفعال‌سازی به‌جای حذف دائمی انجام می‌شود تا سوابق سفارش حفظ شود.</small></p>';
    foreach($products as $p){
-     $body.='<details class="card"><summary>'.e($p['name']).' — موجودی '.(int)$p['stock'].' — '.($p['active']?'فعال':'غیرفعال').'</summary><form method="post" action="/admin/product-update">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input name="name" required value="'.e($p['name']).'" placeholder="نام"><input name="sku" value="'.e((string)$p['sku']).'" placeholder="SKU"><input readonly title="تغییر از بخش گردش موجودی" name="stock" type="number" min="0" required value="'.(int)$p['stock'].'"><input name="retail" type="number" min="0" required value="'.(int)$p['retail_price'].'"><input name="wholesale" type="number" min="0" required value="'.(int)$p['wholesale_price'].'"><button>ذخیره تغییرات</button></form><form method="post" action="/admin/product-toggle">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input type="hidden" name="active" value="'.($p['active']?'0':'1').'"><button>'.($p['active']?'غیرفعال‌کردن':'فعال‌کردن').'</button></form></details>';
+     $body.='<details class="card"><summary>'.e($p['name']).' — موجودی '.(int)$p['stock'].' — '.($p['active']?'فعال':'غیرفعال').'</summary><form method="post" action="/admin/product-update" enctype="multipart/form-data">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input name="name" required value="'.e($p['name']).'" placeholder="نام"><input name="sku" value="'.e((string)$p['sku']).'" placeholder="SKU"><input readonly title="تغییر از بخش گردش موجودی" name="stock" type="number" min="0" required value="'.(int)$p['stock'].'">'.display_fields($p).'<button>ذخیره تغییرات</button></form><form method="post" action="/admin/product-toggle">'.csrf().'<input type="hidden" name="id" value="'.(int)$p['id'].'"><input type="hidden" name="active" value="'.($p['active']?'0':'1').'"><button>'.($p['active']?'غیرفعال‌کردن':'فعال‌کردن').'</button></form></details>';
    }
-   $body.='</section>';
+   $body.=$pages.'</section>';
    $body.='<section class="card"><h2>گردش موجودی</h2><p><small>هر اصلاح موجودی به‌صورت تراکنشی ثبت می‌شود و سابقه آن قابل پیگیری است.</small></p>';
    foreach($products as $p){$body.='<details><summary>'.e($p['name']).' — موجودی فعلی: '.(int)$p['stock'].'</summary><form method="post" action="/admin/stock-adjust">'.csrf().'<input type="hidden" name="product_id" value="'.(int)$p['id'].'"><input type="number" name="delta" required placeholder="تغییر موجودی؛ مثبت یا منفی"><select name="reason"><option value="purchase">ورود خرید</option><option value="return">مرجوعی</option><option value="correction">اصلاح موجودی</option></select><input name="note" maxlength="500" placeholder="توضیح یا شماره سند"><button>ثبت گردش موجودی</button></form></details>';}
    $body.='</section>';
@@ -196,12 +223,22 @@ if ($path==='/admin/customer-wholesale' && $method==='POST') {
 }
 if ($path==='/admin/product-update' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
- $id=max(0,(int)($_POST['id']??0));$name=trim((string)($_POST['name']??''));$sku=trim((string)($_POST['sku']??''));$stock=max(0,(int)($_POST['stock']??0));$retail=max(0,(int)($_POST['retail']??0));$wholesale=max(0,(int)($_POST['wholesale']??0));
- if($id<1||$name==='') page('اطلاعات نامعتبر','<p>نام و شناسه محصول الزامی است.</p>');
- if($retail>1000000000000 || $wholesale>1000000000000) fail();
- $changed=sql('UPDATE products SET name=?,sku=?,retail_price=?,wholesale_price=?,updated_at=NOW() WHERE id=? AND ?::bigint>=ceil(cost::numeric*(100+floor_pct)/100)',
-     [$name,$sku!==''?$sku:null,$retail,$wholesale,$id,$retail]);
+ $id=num('id',1);
+ $name=field('name',240);
+ $sku=field('sku',80,false);
+ $caption=price_caption();
+ $db->beginTransaction();
+ if($caption!==''){
+    $changed=sql('UPDATE products SET name=?,sku=?,price_text=?,updated_at=now() WHERE id=?',[$name,$sku!==''?$sku:null,$caption,$id]);
+ }else{
+    $retail=num('retail',1);
+    $wholesale=num('wholesale',0,1000000000000,0);
+    $changed=sql("UPDATE products SET name=?,sku=?,price_text='',retail_price=?,wholesale_price=?,updated_at=now()
+        WHERE id=? AND ?::bigint>=ceil(cost::numeric*(100+floor_pct)/100)",[$name,$sku!==''?$sku:null,$retail,$wholesale,$id,$retail]);
+ }
  if(!$changed->rowCount()) fail('قیمت کمتر از کف مجاز است یا محصول پیدا نشد.');
+ optional_product_photo($id);
+ $db->commit();
  go('/admin');
 }
 if ($path==='/admin/product-toggle' && $method==='POST') {
@@ -238,9 +275,12 @@ if ($path==='/admin/social-settings' && $method==='POST') {
 }
 if ($path==='/admin/product' && $method==='POST') {
  $db->beginTransaction();
- $pid=val('INSERT INTO products(category_id,sku,name,description,category,unit,retail_price,wholesale_price) VALUES(?,?,?,?,?,?,?,?) RETURNING id',
+ $caption=price_caption();
+ $pid=val('INSERT INTO products(category_id,sku,name,description,category,unit,retail_price,wholesale_price,price_text) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id',
     [num('category_id',0,1000000000,0)?:null,field('sku',80,false)?:null,field('name',240),field('description',12000,false),
-     field('category',160,false),field('unit',80,false)?:'عدد',num('retail'),num('wholesale',0,1000000000000,0)]);
+     field('category',160,false),field('unit',80,false)?:'عدد',
+     $caption===''?num('retail',1):0,$caption===''?num('wholesale',0,1000000000000,0):0,$caption]);
+ optional_product_photo((int)$pid);
  if($stock=num('stock',0,1000000,0)) move_stock($pid,$stock,'opening','opening');
  $db->commit();go('/admin');
 }

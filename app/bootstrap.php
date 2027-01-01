@@ -9,7 +9,7 @@ function db(): PDO {
  $pdo=connect_db();
  $pdo->exec("SET TIME ZONE 'Asia/Tehran'");
  if ($pdo->query("SELECT to_regclass('public.site_settings')")->fetchColumn()
-     && $pdo->query("SELECT 1 FROM site_settings WHERE setting_key='commerce_schema'")->fetchColumn()) return $pdo;
+     && $pdo->query("SELECT 1 FROM site_settings WHERE setting_key='commerce_schema' AND setting_value='2'")->fetchColumn()) return $pdo;
  $pdo->beginTransaction();
  $pdo->query('SELECT pg_advisory_xact_lock(734822)');
  $pdo->exec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS password_hash TEXT;
@@ -47,6 +47,14 @@ function db(): PDO {
  )");
  if (!$pdo->query("SELECT 1 FROM site_settings WHERE setting_key='commerce_schema'")->fetchColumn()) {
    $pdo->exec(file_get_contents(__DIR__.'/../database/commerce.sql'));
+ }
+ // PostgreSQL expands p.* at view creation. Refresh the view atomically.
+ if ($pdo->query("SELECT setting_value FROM site_settings WHERE setting_key='commerce_schema'")->fetchColumn()==='1') {
+   $pdo->exec("ALTER TABLE products ADD COLUMN price_text varchar(60) NOT NULL DEFAULT '';
+     DROP VIEW catalog;
+     CREATE VIEW catalog AS SELECT p.*, p.stock - COALESCE((SELECT sum(quantity) FROM lots WHERE product_id=p.id AND expires<CURRENT_DATE),0) AS available,
+       EXISTS(SELECT FROM files WHERE kind='image' AND owner_id=p.id) AS picture FROM products p;
+     UPDATE site_settings SET setting_value='2',updated_at=now() WHERE setting_key='commerce_schema'");
  }
  $pdo->commit();
  return $pdo;

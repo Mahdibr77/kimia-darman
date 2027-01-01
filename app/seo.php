@@ -136,7 +136,7 @@ function category_page(string $slug,array $customer): never {
     $items=array_slice($rows,0,24);
     $desc=$cat['description']?:'مشاهده محصولات، قیمت و موجودی '.$cat['name'].' در فروشگاه کیمیا درمان';
     seo_listing($base,$page,setting('category_title_'.$cat['id'])?:$cat['name'],$desc,$items,'/product?id=');
-    $s=crumbs([[$base,$cat['name']]]).'<p>'.e($desc).'</p><div class="grid">';
+    $s=crumbs([[$base,$cat['name']]]).'<p>'.e($desc).'</p><div class="grid products">';
     foreach($items as $p) $s.=product_tile($p,$customer);
     page($cat['name'],$s.'</div>'.pagination($base,$page,count($rows)>24));
 }
@@ -146,9 +146,9 @@ function public_product(array $p,array $customer): string {
     $id=$p['id'];$path='/product?id='.$id;
     $cat=$p['category_id']?row('SELECT name,slug FROM categories WHERE id=? AND active',[$p['category_id']]):[];
     $desc=$p['seo_description']?:($p['description']?:'قیمت، موجودی و خرید '.$p['name'].' از کیمیا درمان');
-    $data=['@type'=>'Product','name'=>$p['name'],'url'=>origin().$path,'description'=>excerpt($desc),
-        'offers'=>['@type'=>'Offer','url'=>origin().$path,'priceCurrency'=>'IRR','price'=>unit_price($p,1,[]),
-            'availability'=>'https://schema.org/'.($p['available']?'InStock':'OutOfStock'),'seller'=>site_entity()]];
+    $data=['@type'=>'Product','name'=>$p['name'],'url'=>origin().$path,'description'=>excerpt($desc)];
+    if($p['price_text']==='') $data['offers']=['@type'=>'Offer','url'=>origin().$path,'priceCurrency'=>'IRR','price'=>unit_price($p,1,[]),
+            'availability'=>'https://schema.org/'.($p['available']?'InStock':'OutOfStock'),'seller'=>site_entity()];
     if($p['sku']!==null && $p['sku']!=='') $data['sku']=$p['sku'];
     $meta=['type'=>'product','title'=>$p['seo_title']?:$p['name'],'path'=>$path,'description'=>$desc];
     if($p['picture']) $meta['image']=$data['image']=origin().'/image?id='.$id;

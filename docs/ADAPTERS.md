@@ -8,7 +8,7 @@
 
 | نام سرویس | عمل | داده و رفتار |
 |---|---|---|
-| DIGIKALA، TOROB، BASALAM | catalog | ارسال حداکثر ۱۰۰ محصول دارای SKU در هر صفحه با شناسه، نام، قیمت خرده، وضعیت و موجودی. پاسخ اختیاری شامل orders با id متنی، items شامل sku و qty و prices شامل sku و price صحیح ریالی است. |
+| DIGIKALA، TOROB، BASALAM | catalog | ارسال حداکثر ۱۰۰ محصول دارای SKU در هر صفحه با شناسه، نام، قیمت خرده، وضعیت و موجودی. کالای با متن جایگزین قیمت با active=false، موجودی صفر و retail_price=null ارسال می‌شود تا رابط فروش آن را متوقف کند. پاسخ اختیاری شامل orders با id متنی، items شامل sku و qty و prices شامل sku و price صحیح ریالی است. |
 | POST، TIPAX | shipment | ارسال مشخصات گیرنده سفارش تأییدشده یا در حال آماده‌سازی و شناسه event. پاسخ باید tracking متنی داشته باشد. |
 | SMS | otp و status | ارسال phone و code برای ورود و در صورت فعال‌سازی، وضعیت سفارش با event و order. |
 | PAYMENT_A، PAYMENT_B | start و verify | ایجاد و تأیید پرداخت از طریق دو رابط جداگانه طبق توضیحات پایین. |

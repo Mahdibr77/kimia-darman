@@ -21,7 +21,7 @@ def measure(page, width):
     assert result == [width, width, "rtl", []], (page.url, width, result)
 
 
-def check_layout(admin_session, product_id):
+def check_layout(admin_session, product_id, quote_id):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome")
         for width, height in SIZES:
@@ -41,7 +41,12 @@ def check_layout(admin_session, product_id):
                 button.tap() if touch else button.click()
 
             visit("/")
-            # Stress the grid without changing the shared single-product fixture.
+            expect(page.locator(".products .caption")).to_have_text("تماس بگیرید")
+            expect(page.locator(".products .price:not(.caption)")).to_contain_text("1,000")
+            activate(".tile-tools summary")
+            measure(page, width)
+            activate(".tile-tools summary")
+            # Stress the grid without changing the shared catalog.
             page.locator(".grid .tile").first.evaluate("""tile => {
                 for (let i = 0; i < 4; i++) {
                     const copy = tile.cloneNode(true);
@@ -52,10 +57,16 @@ def check_layout(admin_session, product_id):
             measure(page, width)
             columns = page.locator(".grid").evaluate(
                 "el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
-            assert columns == min(4, (width - (24 if width <= 600 else 40) + 14) // 269), (width, columns)
+            assert columns == (2 if width < 820 else 3 if width < 1100 else 4), (width, columns)
             activate("#theme")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-            activate(".tile h2 a")
+            activate(f'.tile a.photo[href="/product?id={quote_id}"]')
+            expect(page).to_have_url(BASE + "/product?id=" + quote_id)
+            expect(page.locator('.product-detail form[action="/cart"]')).to_have_count(0)
+            expect(page.locator(".product-detail .caption")).to_have_text("تماس بگیرید")
+            measure(page, width)
+            visit("/")
+            activate(f'.tile h2 a[href="/product?id={product_id}"]')
             expect(page).to_have_url(BASE + "/product?id=" + product_id)
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             measure(page, width)
@@ -71,6 +82,15 @@ def check_layout(admin_session, product_id):
             for path in ("/management", "/manage/seo", "/manage/reports", "/manage/inventory"):
                 visit(path)
                 expect(page.locator("nav.panel")).to_be_visible()
+                if path == "/management":
+                    editor = page.locator('form[action="/admin/product"]')
+                    editor.locator("[name=price_mode]").select_option("text")
+                    expect(editor.locator("[name=retail]")).to_be_hidden()
+                    editor.locator("[name=price_text]").fill("قیمت روز")
+                    measure(page, width)
+                    editor.locator("[name=price_mode]").select_option("price")
+                    expect(editor.locator("[name=retail]")).to_be_visible()
+                    expect(editor.locator("[name=price_text]")).to_be_disabled()
                 page.locator("details").evaluate_all("items => items.forEach(el => el.open = true)")
                 measure(page, width)
             context.close()

@@ -26,6 +26,7 @@ function cart_lines(array $c,bool $lock=false): array {
     foreach($cart as $id=>$qty){
         if($lock) sql('SELECT id FROM products WHERE id=? FOR UPDATE',[$id]);
         $p=row('SELECT * FROM catalog WHERE id=? AND active',[$id]);
+        if($p && $p['price_text']!=='') fail('قیمت این کالا نیاز به استعلام دارد. ابتدا آن را از سبد حذف کنید.',409);
         if(!$p || $qty<1 || $qty>100000 || $qty>$p['available']) fail('موجودی سبد تغییر کرده است. تعداد را در سبد اصلاح کنید.',409);
         $lines[]=['id'=>$id,'name'=>$p['name'],'qty'=>$qty,'unit_price'=>unit_price($p,$qty,$c),'grams'=>$p['grams'],'cost'=>$p['cost'],'floor'=>floor_price($p)];
     }

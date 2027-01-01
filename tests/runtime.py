@@ -100,9 +100,17 @@ class StoreTest(unittest.TestCase):
         self.request("/admin/product-toggle", toggle | {"active": "1"}, redirect="/admin")
         self.assertIn(product["name"], self.request("/"))
         print("Product creation, deactivation and reactivation passed")
+        self.price_display_checks(toggle, product)
+        custom = form | {"name": "کالای استعلامی", "stock": 3, "sku": "quote-only",
+                         "price_mode": "text", "price_text": "تماس بگیرید"}
+        self.request("/admin/product", custom, redirect="/admin")
+        quote_id = re.search(r'name="id" value="([0-9]+)"', self.request("/?q=quote-only"))[1]
+        self.assertNotEqual(quote_id, product_id)
+        self.assertIn("تماس بگیرید", self.request("/?q=quote-only"))
         if os.environ.get("KIMIA_BROWSER_TEST") == "1":
             from responsive import check_layout
-            check_layout(self.cookies["PHPSESSID"].value, product_id)
+            check_layout(self.cookies["PHPSESSID"].value, product_id, quote_id)
+        self.request("/admin/product-toggle", form | {"id": quote_id, "active": "0"}, redirect="/admin")
 
         self.request("/admin/logout", redirect=login)
         self.request("/admin/product-toggle", self.form("/") | {"id": product_id, "active": "0"}, status=403)
@@ -117,6 +125,31 @@ class StoreTest(unittest.TestCase):
 
 
         self.business_checks(product_id)
+
+    def price_display_checks(self, toggle, product):
+        guest = StoreTest()
+        guest.setUp()
+        item = guest.form("/") | {"id": toggle["id"]}
+        guest.request("/cart", item, redirect="/cart")
+        guest.request("/compare", item, redirect="/compare")
+        update = toggle | product | {"price_mode": "text"}
+        for text in ("   ", "س" * 61, "\u200c"):
+            self.request("/admin/product-update", update | {"price_text": text}, status=422)
+        self.request("/admin/product-update", update | {"price_text": "تماس <تست>", "retail": 0}, redirect="/admin")
+        for path in ("/", "/?q=test-item", "/product?id=" + item["id"], "/compare", "/cart"):
+            body = guest.request(path)
+            self.assertIn("تماس &lt;تست&gt;", body)
+            for forbidden in ("1,000", '"offers"', "افزودن به سبد", "تماس <تست>", 'action="/checkout"'):
+                self.assertNotIn(forbidden, body)
+        guest.request("/cart", item, status=409)
+        guest.request("/checkout", item | {"name": "test", "phone": "123", "address": "A", "shipping": "post"}, status=409)
+        guest.request("/cart", item | {"set": 1, "qty": 0}, redirect="/cart")
+        self.assertIn("سبد شما خالی است", guest.request("/cart"))
+        self.assertIn('name="retail" value="1000"', self.request("/management"))
+        self.request("/admin/product-update", product | toggle | {"price_mode": "price", "retail": 0}, status=422)
+        self.request("/admin/product-update", product | toggle | {"price_mode": "price"}, redirect="/admin")
+        self.assertIn("1,000", guest.request("/"))
+        print("Custom caption, escaping, stale carts, checkout guard and restored price passed")
 
     def business_checks(self, pid):
         for section in ("reports", "inventory", "pricing", "sales", "finance", "support",
@@ -143,6 +176,14 @@ class StoreTest(unittest.TestCase):
         self.assertIn("3,000", buyer.request("/cart"))
         self.request("/admin/customer-wholesale", admin | {"id": 1, "decision": "approved"}, redirect="/admin")
         self.request("/manage/pricing", admin | {"op": "rate", "customer": 1, "minimum": 3, "price": 700, "id": pid}, redirect="/manage/pricing")
+        self.request("/admin/product-update", admin | {"id": pid, "name": "محصول آزمایشی", "sku": "test-item",
+                     "price_mode": "text", "price_text": "استعلام"}, redirect="/admin")
+        detail = buyer.request("/product?id=" + pid)
+        self.assertNotIn("قیمت عمده برحسب تعداد", detail)
+        self.assertIn('action="/account/ticket"', detail)
+        buyer.upload("/account/import", "order.csv", b"sku,qty\ntest-item,2\n", profile["csrf"], 422)
+        self.request("/admin/product-update", admin | {"id": pid, "name": "محصول آزمایشی", "sku": "test-item",
+                     "price_mode": "price", "retail": 1000, "wholesale": 800}, redirect="/admin")
         buyer.upload("/account/import", "order.csv", b"sku,qty\ntest-item,2\n", profile["csrf"], 302)
         self.assertIn("1,600", buyer.request("/cart"))
         book = io.BytesIO()
