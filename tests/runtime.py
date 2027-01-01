@@ -100,6 +100,9 @@ class StoreTest(unittest.TestCase):
         self.request("/admin/product-toggle", toggle | {"active": "1"}, redirect="/admin")
         self.assertIn(product["name"], self.request("/"))
         print("Product creation, deactivation and reactivation passed")
+        if os.environ.get("KIMIA_BROWSER_TEST") == "1":
+            from responsive import check_layout
+            check_layout(self.cookies["PHPSESSID"].value, product_id)
 
         self.request("/admin/logout", redirect=login)
         self.request("/admin/product-toggle", self.form("/") | {"id": product_id, "active": "0"}, status=403)
