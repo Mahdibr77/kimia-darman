@@ -1,47 +1,108 @@
 #!/usr/bin/env bash
+# One-command installer for Kimia Darman on Ubuntu 22.04.
 set -Eeuo pipefail
-[[ $EUID -eq 0 ]] || { echo "Run with sudo"; exit 1; }
+trap 'echo "INSTALL FAILED at line $LINENO. See output above; no destructive cleanup was performed." >&2' ERR
 
-echo "[1/6] Updating Ubuntu package indexes..."
+[[ "${EUID}" -eq 0 ]] || { echo "Run with sudo: curl ... | sudo bash"; exit 1; }
+APP_DIR="/opt/kimia-darman"
+REPO="https://api.github.com/repos/Mahdibr77/kimia-darman/tarball/main"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+echo "[1/8] Updating Ubuntu and upgrading installed packages..."
+export DEBIAN_FRONTEND=noninteractive
 apt-get update
-echo "[2/6] Upgrading installed Ubuntu packages..."
-DEBIAN_FRONTEND=noninteractive apt-get upgrade -y
-echo "[3/6] Installing required system utilities..."
-DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git openssl dnsutils gnupg
+apt-get upgrade -y
+apt-get install -y ca-certificates curl openssl dnsutils gnupg tar
 
+echo "[2/8] Installing Docker Engine and Compose..."
 if ! docker compose version >/dev/null 2>&1; then
-  echo "[4/6] Installing Docker Engine and Compose plugin..."
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-  chmod a+r /etc/apt/keyrings/docker.gpg
+  chmod 0644 /etc/apt/keyrings/docker.gpg
   . /etc/os-release
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" >/etc/apt/sources.list.d/docker.list
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  systemctl enable --now docker
+  apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+systemctl enable --now docker
+
+echo "[3/8] Downloading the latest main branch source..."
+curl -fL --retry 4 --retry-delay 2 "$REPO" -o "$TMP_DIR/source.tar.gz"
+mkdir "$TMP_DIR/source"
+tar -xzf "$TMP_DIR/source.tar.gz" --strip-components=1 -C "$TMP_DIR/source"
+for required in docker-compose.yml Dockerfile Caddyfile .env.example public/index.php app/bootstrap.php database/init.sql; do
+  [[ -f "$TMP_DIR/source/$required" ]] || { echo "Missing required project file: $required"; exit 1; }
+done
+
+if [[ -d "$APP_DIR" ]]; then
+  echo "Existing installation found at $APP_DIR."
+  read -rp "Replace application files? Existing .env and Docker volumes will be preserved. Type REPLACE: " confirm
+  [[ "$confirm" == "REPLACE" ]] || { echo "Cancelled."; exit 1; }
+  cp -a "$APP_DIR/.env" "$TMP_DIR/existing.env" 2>/dev/null || true
+else
+  mkdir -p "$APP_DIR"
+fi
+cp -a "$TMP_DIR/source/." "$APP_DIR/"
+cd "$APP_DIR"
+
+echo "[4/8] Collecting domain and certificate email..."
+read -rp "Domain (e.g. shop.example.com): " DOMAIN
+[[ "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]] || { echo "Invalid domain."; exit 1; }
+read -rp "Email for HTTPS certificate renewal: " ACME_EMAIL
+[[ "$ACME_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] || { echo "Invalid email."; exit 1; }
+
+echo "[5/8] Checking DNS and public web ports..."
+SERVER_IP="$(curl -4fsS https://api.ipify.org)"
+DOMAIN_IP="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')"
+[[ -n "$DOMAIN_IP" && "$DOMAIN_IP" == "$SERVER_IP" ]] || {
+  echo "DNS A record must point to this server. Server IP: $SERVER_IP; domain IP: ${DOMAIN_IP:-not resolved}"
+  exit 1
+}
+echo "Ensure inbound TCP ports 80 and 443 are allowed by your provider firewall/security group."
+
+if [[ -f "$TMP_DIR/existing.env" ]]; then
+  cp "$TMP_DIR/existing.env" .env
+  echo "Preserved existing .env configuration."
+else
+  DB_PASSWORD="$(openssl rand -hex 32)"
+  ADMIN_PASSWORD="$(openssl rand -hex 24)"
+  cat > .env <<EOF
+DOMAIN=$DOMAIN
+ACME_EMAIL=$ACME_EMAIL
+DB_NAME=kimia
+DB_USER=kimia
+DB_PASSWORD=$DB_PASSWORD
+ADMIN_PASSWORD=$ADMIN_PASSWORD
+EOF
+  echo
+  echo "IMPORTANT — save this one-time admin password securely:"
+  echo "Admin password: $ADMIN_PASSWORD"
+  echo
 fi
 
-cd "$(dirname "$0")/.."
-if [[ ! -f .env ]]; then
-  cp .env.example .env
-  read -rp "Domain (DNS A record must point to this server): " DOMAIN
-  read -rp "ACME email: " ACME_EMAIL
-  read -rsp "Admin password (minimum 16 characters): " ADMIN_PASSWORD; echo
-  [[ ${#ADMIN_PASSWORD} -ge 16 ]] || { echo "Admin password is too short."; exit 1; }
-  DB_PASSWORD="$(openssl rand -hex 32)"
-  sed -i "s|shop.example.com|$DOMAIN|;s|admin@example.com|$ACME_EMAIL|;s|REPLACE_WITH_LONG_RANDOM_SECRET|$DB_PASSWORD|;s|REPLACE_WITH_ANOTHER_LONG_RANDOM_SECRET|$ADMIN_PASSWORD|" .env
-fi
-set -a; source .env; set +a
-IP="$(curl -4fsS https://api.ipify.org)"
-DNS="$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}')"
-[[ "$IP" == "$DNS" ]] || { echo "DNS mismatch: domain=$DNS server=$IP"; exit 1; }
-[[ -n "$ADMIN_PASSWORD" && "$ADMIN_PASSWORD" != *REPLACE* ]] || { echo "Set ADMIN_PASSWORD"; exit 1; }
-chmod 600 .env
-echo "[5/6] Building and starting Kimia Darman..."
+# Refresh domain/email if this is an existing installation too.
+sed -i "s|^DOMAIN=.*|DOMAIN=$DOMAIN|; s|^ACME_EMAIL=.*|ACME_EMAIL=$ACME_EMAIL|" .env
+chmod 0600 .env
+
+echo "[6/8] Applying safe ownership and permissions..."
+chown -R root:root "$APP_DIR"
+find "$APP_DIR/scripts" -type f -name '*.sh' -exec chmod 0755 {} \;
+chmod 0644 "$APP_DIR/Caddyfile" "$APP_DIR/docker-compose.yml" "$APP_DIR/Dockerfile"
+chmod 0644 "$APP_DIR/public/index.php" "$APP_DIR/app/bootstrap.php"
+install -d -o root -g root -m 0750 /var/backups/kimia-darman
+
+echo "[7/8] Validating Compose configuration and starting services..."
+docker compose config --quiet
 docker compose up -d --build
-echo "[6/6] Deployment started. Verify: docker compose ps"
-echo "Site: https://$DOMAIN"
+sleep 8
+docker compose ps
+
+echo "[8/8] Installation command completed."
+echo "Website URL: https://$DOMAIN"
+echo "Check logs: cd $APP_DIR && docker compose logs --tail=100"
+echo "Check status: cd $APP_DIR && docker compose ps"
 if [[ -f /var/run/reboot-required ]]; then
-  echo "WARNING: Ubuntu reports that a reboot is required to finish applying updates."
-  echo "Schedule a maintenance reboot before opening the store to customers."
+  echo "NOTICE: Ubuntu recommends a reboot to finish applying updates. Reboot during a maintenance window."
 fi
+echo "Note: Caddy obtains the HTTPS certificate automatically after DNS and ports 80/443 are reachable."
