@@ -88,9 +88,7 @@ if ($path==='/management/login' && $method==='POST') {
  page('ورود ناموفق','<section class="card">نام کاربری یا گذرواژه صحیح نیست.</section><p><a href="/management/login">تلاش دوباره</a></p>');
 }
 if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { header('Location: /management/login'); exit; }
-if ($path==='/management' && $method==='GET') { header('Location: /admin/dashboard'); exit; }
-if ($path==='/admin/dashboard' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { http_response_code(403); page('دسترسی غیرمجاز',''); }
-if ($path==='/admin' && $method==='GET') {
+if ($path==='/management' && $method==='GET') {
  $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز مدیریت از تنظیمات امن سرور خوانده می‌شود.</small></section>';
  if(($_SESSION['admin']??false)===true){
    $stats=$db->query("SELECT (SELECT COUNT(*) FROM products) AS products,(SELECT COUNT(*) FROM products WHERE active=true) AS active_products,(SELECT COUNT(*) FROM orders) AS orders,(SELECT COUNT(*) FROM orders WHERE status='pending') AS pending_orders,(SELECT COALESCE(SUM(total),0) FROM orders WHERE payment_status='paid') AS paid_total")->fetch();
