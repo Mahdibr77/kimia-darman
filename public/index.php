@@ -4,6 +4,7 @@ require __DIR__ . '/../app/bootstrap.php';
 // Probe the web server and schema without creating sessions or running migrations.
 if (($_SERVER['REQUEST_URI'] ?? '') === '/healthz') {
   try {
+    header('X-Robots-Tag: noindex, nofollow');
     connect_db()->query('SELECT id FROM products LIMIT 0');
     echo 'ready';
   } catch (Throwable $error) {
@@ -24,6 +25,9 @@ header('X-Frame-Options: DENY');
 $db = db();
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if($method==='HEAD') $method='GET';
+if(!in_array($path,['/','/articles','/product','/image'],true) && !str_starts_with($path,'/category/') && !str_starts_with($path,'/sitemap'))
+    header('X-Robots-Tag: noindex, nofollow');
 if (!isset($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 function e(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function social_settings(): array {

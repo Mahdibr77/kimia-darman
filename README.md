@@ -63,7 +63,8 @@ sudo docker compose logs --tail=100
 | `/manage/inventory` و `/manage/pricing` | بچ و سریال، انقضا، چند انبار، بارکد، سود، نرخ پلکانی و اختصاصی |
 | `/manage/reports` و `/manage/finance` | تحلیل، هزینه، اعتبار، دریافت و بازپرداخت دستی، مغایرت و CSV |
 | `/manage/sales` و `/manage/support` | تعرفه ارسال، رهگیری، سفارش‌های بازارگاه و تیکت |
-| `/manage/content` | تصویر، مجله، بنر، قالب و سئو |
+| `/manage/content` | تصویر، مجله، بنر و قالب |
+| `/manage/seo` | پیش‌نمایش صفحه اصلی، عنوان و توضیح صفحات، بررسی محتوا، کد تأیید گوگل و وضعیت اینماد |
 | `/manage/security` و `/manage/operations` | کارکنان، نشست‌ها، ممیزی، سلامت و صف عملیات |
 | `/manage/services` | وضعیت رابط‌های اختیاری، همگام‌سازی و پیش‌نویس دستیار |
 
