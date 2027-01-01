@@ -14,6 +14,8 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path == "/payment" and action == "verify":
             answer.update(body, status="paid", receipt="local-receipt")
         elif self.path == "/catalog" and action == "catalog":
+            quote = next(item for item in body["products"] if item["sku"] == "quote-only")
+            assert quote["retail_price"] is None and quote["active"] is False and quote["available"] == 0
             answer["orders"] = [{"id": "local-order", "items": [{"sku": "test-item", "qty": 1}]}]
             answer["prices"] = [{"sku": "test-item", "price": 1100}]
         elif self.path == "/ai" and action in ("draft", "analysis"):

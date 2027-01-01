@@ -18,3 +18,21 @@ document.querySelector('#scan')?.addEventListener('input', event => {
     if ([...select.options].some(option => option.value === code[1])) select.value = code[1];
   });
 });
+
+document.querySelectorAll('.price-editor').forEach(editor => {
+  const mode = editor.querySelector('[name=price_mode]');
+  const retail = editor.querySelector('[name=retail]');
+  const text = editor.querySelector('[name=price_text]');
+  function syncPriceFields() {
+    const custom = mode.value === 'text';
+    editor.querySelector('[data-amounts]').hidden = custom;
+    editor.querySelector('[data-caption]').hidden = !custom;
+    editor.querySelectorAll('[data-amounts] input').forEach(input => input.disabled = custom);
+    retail.min = '1';
+    retail.required = !custom;
+    text.disabled = !custom;
+    text.required = custom;
+  }
+  mode.addEventListener('change', syncPriceFields);
+  syncPriceFields();
+});

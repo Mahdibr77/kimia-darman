@@ -11,14 +11,41 @@ function show_page(string $title,string $body): never {
         '<main><h1>'.e($title).'</h1>'.$body.'</main><footer>کیمیا درمان'.social_links().'</footer></body></html>';
     exit;
 }
-function product_tile(array $p,array $c,bool $detail=false): string {
+function product_tile(array $p,array $c,bool $detail=false,bool $comparison=false): string {
     $id=(int)$p['id'];
-    $price=unit_price($p,1,$c);
-    $picture=$p['picture']?'<img '.($detail?'fetchpriority="high"':'loading="lazy"').' decoding="async" src="/image?id='.$id.'" alt="'.e($p['name']).'">':'';
-    return '<article class="card tile">'.$picture.'<small>'.e($p['category']).'</small><h2><a href="/product?id='.$id.'">'.e($p['name']).'</a></h2>'.
-        '<p>'.e($detail?$p['description']:excerpt($p['description'],130)).'</p><small>موجودی '.$p['available'].' '.e($p['unit']).'</small><b class="price">'.number_format($price).' ریال</b>'.
-        ($p['available']>0?form('/cart',input('qty','تعداد',1,'number','min="1" max="'.min(100000,$p['available']).'" required'),'افزودن به سبد',$id):'<strong>ناموجود</strong>').
-        '<div class="actions">'.form('/compare','','مقایسه',$id).form('/account/watch','','پیگیری قیمت',$id).'</div></article>';
+    $url='/product?id='.$id;
+    $name=e($p['name']);
+    $custom=$p['price_text']!=='';
+    $stock=$p['available']>0;
+    $picture=$p['picture']
+        ? '<img '.($detail?'fetchpriority="high"':'loading="lazy"').' decoding="async" src="/image?id='.$id.'" alt="'.$name.'">'
+        : '<svg class="box-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 19 32 6l24 13v26L32 58 8 45zM8 19l24 13 24-13M32 32v26M20 13l24 13v10"/></svg>';
+    $price=$custom
+        ? '<b class="price caption" dir="auto">'.e($p['price_text']).'</b>'
+        : '<b class="price"><bdi dir="ltr">'.number_format(unit_price($p,1,$c)).'</bdi> <span>ریال</span></b>';
+    $compare=form('/compare','',isset($_SESSION['compare'][$id])?'حذف از مقایسه':'مقایسه',$id);
+    $watch=$custom?'':form('/account/watch','','پیگیری قیمت',$id);
+    $quantity=$stock && !$custom?input('qty','تعداد',1,'number','min="1" max="'.min(100000,$p['available']).'" required'):'';
+    if(!$detail){
+        $action=$quantity!==''?form('/cart','','افزودن به سبد',$id):'<a class="tile-link" href="'.$url.'">مشاهده محصول <span aria-hidden="true">←</span></a>';
+        return '<article class="card tile"><a class="photo" href="'.$url.'" aria-label="'.$name.'">'.$picture.'</a>'.
+            '<div class="tile-body"><div class="tile-meta"><small title="موجودی '.$p['available'].' '.e($p['unit']).'" class="availability'.($stock?'':' empty').'">'.($stock?'موجود':'ناموجود').'</small>'.
+            '<details class="tile-tools"><summary aria-label="گزینه‌های '.$name.'"><span aria-hidden="true">•••</span></summary>'.
+            '<div>'.$compare.$watch.'</div></details></div>'.
+            '<h2><a href="'.$url.'" title="'.$name.'">'.$name.'</a></h2>'.
+            ($comparison?'<small>'.e($p['category']).'</small><p>'.e(excerpt($p['description'],130)).'</p>':'').
+            '<div class="tile-foot">'.$price.$action.'</div></div></article>';
+    }
+    $buy=$quantity!==''?form('/cart',$quantity,'افزودن به سبد',$id):'';
+    if($custom){
+        $buy=$c?form('/account/ticket',input('kind','','استعلام قیمت','hidden').
+            input('message','','استعلام قیمت محصول '.$p['name'].' (#'.$id.')','hidden'),'ارسال درخواست استعلام قیمت')
+            :'<a class="btn" href="/account">ورود برای استعلام قیمت</a>';
+    }
+    return '<article class="card tile product-detail"><div class="photo">'.$picture.'</div>'.
+        '<div class="tile-body"><small>'.e($p['category']).'</small><h2>'.$name.'</h2>'.
+        '<p>'.nl2br(e($p['description'])).'</p><small>'.($stock?'موجودی '.$p['available'].' '.e($p['unit']):'ناموجود').'</small>'.
+        $price.$buy.'<div class="actions">'.$compare.$watch.'</div></div></article>';
 }
 function normalized(string $s): string {
     return strtolower(strtr(trim($s),['ي'=>'ی','ك'=>'ک','‌'=>' ','أ'=>'ا','ۀ'=>'ه']));
@@ -41,10 +68,10 @@ function store_routes(string $path,string $method): void {
         if(!$p) fail('محصول یافت نشد.',404);
         $s=public_product($p,$c);
         if($p['uid']) $s.='<p>شناسه ثبت‌شده محصول '.e($p['uid']).'</p>';
-        if(($c['wholesale_status']??'')==='approved'){
+        if($p['price_text']==='' && ($c['wholesale_status']??'')==='approved'){
             $s.=report('قیمت عمده برحسب تعداد',['از تعداد','قیمت واحد به ریال'],sql('SELECT minimum,GREATEST(price,?::bigint) FROM rates WHERE product_id=? AND (customer_id IS NULL OR customer_id=?) ORDER BY minimum',[floor_price($p),$id,$c['id']]));
         }
-        $s.='<h2>محصولات مرتبط</h2><div class="grid">';
+        $s.='<h2>محصولات مرتبط</h2><div class="grid products">';
         foreach(sql('SELECT * FROM catalog WHERE active AND id<>? AND (category_id=? OR (category_id IS NULL AND category=?)) ORDER BY id DESC LIMIT 3',[$id,$p['category_id'],$p['category']]) as $other) $s.=product_tile($other,$c);
         page($p['name'],$s.'</div>');
     }
@@ -56,17 +83,17 @@ function store_routes(string $path,string $method): void {
             else fail('حداکثر چهار محصول قابل مقایسه است.');
             go('/compare');
         }
-        $s='<div class="grid">';
+        $s='<div class="grid products">';
         foreach($_SESSION['compare']??[] as $pid=>$_){
             $p=row('SELECT * FROM catalog WHERE active AND id=?',[$pid]);
-            if($p) $s.=product_tile($p,$c);
+            if($p) $s.=product_tile($p,$c,comparison:true);
         }
-        page('مقایسه محصولات','برای حذف، دوباره مقایسه را بزنید.'.$s.'</div>');
+        page('مقایسه محصولات','برای حذف کالا، از منوی سه‌نقطه «حذف از مقایسه» را بزنید.'.$s.'</div>');
     }
     if($path==='/' && $method==='GET'){
         $q=is_string($_GET['q']??null)?normalized($_GET['q']):'';
         $s='<section class="hero"><div><small>خرید سازمانی</small><h2>'.e(setting('banner','تأمین تجهیزات پزشکی برای مراکز درمانی')).'</h2></div><a class="btn" href="/account">ورود به بخش خرید عمده ←</a></section>'.
-            '<form class="search" action="/"><input aria-label="جست‌وجو" type="search" name="q" value="'.e($q).'" placeholder="نام، دسته‌بندی یا بارکد محصول"><button>جست‌وجو</button></form>'.category_nav().'<div class="grid">';
+            '<form class="search" action="/"><input aria-label="جست‌وجو" type="search" name="q" value="'.e($q).'" placeholder="نام، دسته‌بندی یا بارکد محصول"><button>جست‌وجو</button></form>'.category_nav().'<div class="grid products">';
         $page=listing_page();
         $offset=($page-1)*24;
         if($q===''){
@@ -95,17 +122,28 @@ function store_routes(string $path,string $method): void {
         if($method==='POST'){
             check_csrf();$pid=num('id',1);$qty=num('qty',0,100000,1);
             $qty+=post_text('set')?0:($cart[$pid]??0);
-            if($qty>min(100000,(int)val('SELECT available FROM catalog WHERE id=? AND active',[$pid]))) fail('تعداد بیش از موجودی است.',409);
+            if($qty){
+                $item=row('SELECT price_text,available FROM catalog WHERE id=? AND active',[$pid]);
+                if($item && $item['price_text']!=='') fail('این کالا نیاز به استعلام قیمت دارد.',409);
+                if(!$item || $qty>min(100000,$item['available'])) fail('تعداد بیش از موجودی است.',409);
+            }
             if(!$qty) unset($cart[$pid]);else $cart[$pid]=$qty;
             cart_save($cart);go('/cart');
         }
-        $s='';$sum=0;
+        $s='';$sum=0;$blocked=false;
         foreach($cart as $pid=>$qty){
             $p=row('SELECT * FROM catalog WHERE id=? AND active',[$pid]);
-            $line=$p?unit_price($p,$qty,$c)*$qty:0;$sum+=$line;
+            if(!$p || $p['price_text']!==''){
+                $blocked=true;
+                $s.=card($p['name']??'محصول غیرفعال',e($p['price_text']??'فروش متوقف شده است').
+                    form('/cart',input('qty','',0,'hidden').input('set','',1,'hidden'),'حذف از سبد',$pid));
+                continue;
+            }
+            $line=unit_price($p,$qty,$c)*$qty;$sum+=$line;
             $s.=card($p['name']??'محصول غیرفعال',number_format($line).' ریال '.(($p['available']??0)<$qty?' • کسری موجودی':'').
                 form('/cart',input('qty','تعداد • صفر برای حذف',$qty,'number','min="0" required').input('set','',1,'hidden'),'به‌روزرسانی',$pid));
         }
+        if($blocked) page('سبد خرید',$s.'برای ادامه، کالاهای بدون امکان خرید مستقیم را از سبد حذف کنید.');
         if(!$cart) page('سبد خرید','سبد شما خالی است.');
         $pay=['manual'=>'هماهنگی با فروش'];
         if($c) $pay+=['wallet'=>'کیف پول'];

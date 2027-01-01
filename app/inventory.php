@@ -70,7 +70,7 @@ function pricing(string $method): never {
         if($op==='group'){
             $pct=num('percent',-99,500);
             $category=field('category',160);
-            sql("UPDATE products SET retail_price=greatest(ceil(cost::numeric*(100+floor_pct)/100),round(retail_price::numeric*(100+?::int)/100)),updated_at=now() WHERE category=? AND retail_price<=1000000000000",[$pct,$category]);
+            sql("UPDATE products SET retail_price=greatest(ceil(cost::numeric*(100+floor_pct)/100),round(retail_price::numeric*(100+?::int)/100)),updated_at=now() WHERE category=? AND price_text='' AND retail_price<=1000000000000",[$pct,$category]);
         }elseif($op==='rate'){
             $customer=num('customer',0,1000000000,0)?:null;
             sql('INSERT INTO rates(product_id,customer_id,minimum,price) VALUES(?,?,?,?) ON CONFLICT(product_id,customer_id,minimum) DO UPDATE SET price=excluded.price',

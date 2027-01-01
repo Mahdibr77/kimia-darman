@@ -9,7 +9,9 @@ require __DIR__.'/orders.php';
 function sync_channel(string $channel): void {
     $after=0;
     do {
-        $rows=sql('SELECT id,sku,name,retail_price,active,available FROM catalog WHERE id>? AND sku IS NOT NULL ORDER BY id LIMIT 100',[$after])->fetchAll();
+        $rows=sql("SELECT id,sku,name,CASE WHEN price_text='' THEN retail_price END AS retail_price,
+            (active AND price_text='') AS active, CASE WHEN price_text='' THEN available ELSE 0 END AS available
+            FROM catalog WHERE id>? AND sku IS NOT NULL ORDER BY id LIMIT 100",[$after])->fetchAll();
         $res=adapter($channel,['action'=>'catalog','currency'=>'IRR','products'=>$rows,'after'=>$after]);
         db()->beginTransaction();
         foreach($res['orders']??[] as $o){
@@ -24,7 +26,7 @@ function sync_channel(string $channel): void {
         foreach($res['prices']??[] as $quote){
             $price=$quote['price']??0;
             if(!is_int($price) || $price<1 || $price>1000000000000 || !is_string($quote['sku']??null)) continue;
-            sql('UPDATE products SET competitor=?,retail_price=CASE WHEN auto_price THEN greatest(ceil(cost::numeric*(100+floor_pct)/100),?::bigint) ELSE retail_price END WHERE sku=?',
+            sql('UPDATE products SET competitor=?,retail_price=CASE WHEN auto_price AND price_text=\'\' THEN greatest(ceil(cost::numeric*(100+floor_pct)/100),?::bigint) ELSE retail_price END WHERE sku=?',
                 [$price,$price-1,$quote['sku']]);
         }
         db()->commit();
