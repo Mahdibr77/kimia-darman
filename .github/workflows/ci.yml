@@ -104,6 +104,7 @@ jobs:
           docker compose exec -T db sh -ec 'psql -XAt -U "$POSTGRES_USER" "$POSTGRES_DB"' <<'SQL' | grep -qx '1|1|1'
           SELECT (SELECT count(*) FROM imports WHERE remote_id='local-order'),(SELECT count(*) FROM shipping_events WHERE tracking_code='LOCAL-TRACKING'),(SELECT count(*) FROM jobs WHERE kind='sync_torob' AND state='done');
           SQL
+          bash tests/upgrade.sh
           bash tests/backup-roundtrip.sh
           bash scripts/integrity.sh record
           bash scripts/integrity.sh check
