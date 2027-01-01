@@ -1,5 +1,7 @@
 """End-to-end checks against the disposable Compose stack in CI."""
 from concurrent.futures import ThreadPoolExecutor
+import io
+import zipfile
 import os
 import re
 import secrets
@@ -30,6 +32,21 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(response.status, 302 if redirect else status, path)
             self.assertEqual(response.getheader("Location"), redirect, path)
             return html
+        finally:
+            conn.close()
+
+    def upload(self, path, name, data, csrf, expected):
+        boundary = secrets.token_hex(12)
+        body = (f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n{csrf}\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                'Content-Type: application/octet-stream\r\n\r\n').encode() + data + f'\r\n--{boundary}--\r\n'.encode()
+        conn = HTTPConnection("127.0.0.1", 18080, timeout=10)
+        try:
+            conn.request("POST", path, body, {"Content-Type": "multipart/form-data; boundary=" + boundary,
+                                              "Cookie": "PHPSESSID=" + self.cookies["PHPSESSID"].value})
+            response = conn.getresponse()
+            response.read()
+            self.assertEqual(response.status, expected, name)
         finally:
             conn.close()
 
@@ -99,6 +116,7 @@ class StoreTest(unittest.TestCase):
         for section in ("reports", "inventory", "pricing", "sales", "finance", "support",
                         "content", "operations", "security", "services", "export", "log"):
             self.request("/manage/" + section)
+        self.assertIn("<svg", self.request("/manage/barcode?id=" + pid))
         self.assertIn("schema.org", self.request("/product?id=" + pid))
         self.assertIn("/product?id=", self.request("/sitemap.xml"))
         self.assertIn("محصول آزمایشی", self.request("/?q=test-item"))
@@ -119,6 +137,16 @@ class StoreTest(unittest.TestCase):
         self.assertIn("3,000", buyer.request("/cart"))
         self.request("/admin/customer-wholesale", admin | {"id": 1, "decision": "approved"}, redirect="/admin")
         self.request("/manage/pricing", admin | {"op": "rate", "customer": 1, "minimum": 3, "price": 700, "id": pid}, redirect="/manage/pricing")
+        buyer.upload("/account/import", "order.csv", b"sku,qty\ntest-item,2\n", profile["csrf"], 302)
+        self.assertIn("1,600", buyer.request("/cart"))
+        book = io.BytesIO()
+        with zipfile.ZipFile(book, "w") as z:
+            z.writestr("xl/worksheets/sheet1.xml",
+                       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                       '<sheetData><row><c r="A1" t="inlineStr"><is><t>test-item</t></is></c>'
+                       '<c r="B1"><v>3</v></c></row></sheetData></worksheet>')
+        buyer.upload("/account/import", "order.xlsx", book.getvalue(), profile["csrf"], 302)
+        buyer.upload("/account/import", "bad.csv", b"sku,qty\nmissing,1\n", profile["csrf"], 422)
         self.assertIn("2,100", buyer.request("/cart"))
         self.request("/manage/sales", admin | {"op": "rate", "city": "*", "carrier": "post", "base": 100, "free": 0, "kg": 0}, redirect="/manage/sales")
         self.request("/manage/finance", admin | {"id": 1, "op": "limit", "amount": 2200}, redirect="/manage/finance")
@@ -149,6 +177,17 @@ class StoreTest(unittest.TestCase):
         self.request("/manage/security", admin | {"op": "revoke", "id": 2}, redirect="/manage/security")
         staff.request("/manage/inventory", redirect="/management")
         print("Staff permissions and device revocation passed")
+
+        self.request("/manage/finance", admin | {"op": "deposit", "id": 1, "amount": 1000, "reference": "two"}, redirect="/manage/finance")
+        self.request("/manage/finance", admin | {"op": "coupon", "code": "sale", "percent": 10, "remaining": 1,
+                                               "expires": "2099-12-12"}, redirect="/manage/finance")
+        buyer.request("/cart", profile | {"id": pid}, redirect="/cart")
+        wallet = fields | {"payment": "wallet", "coupon": "sale", "confirm_total": 820}
+        buyer.request("/checkout", wallet)
+        self.assertIn("کیف پول 180", buyer.request("/account"))
+        self.request("/admin/order-status", admin | {"id": 3, "status": "cancelled"}, redirect="/admin")
+        self.assertIn("کیف پول 1,000", buyer.request("/account"))
+        print("CSV, XLSX, coupon, wallet and reversal passed")
 
         clients = [StoreTest(), StoreTest()]
         for client in clients:

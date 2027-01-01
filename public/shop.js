@@ -10,3 +10,10 @@ if (document.querySelector('[data-refresh]')) {
     if (!document.hidden && !document.querySelector('form:focus-within,details[open]')) location.reload();
   }, 60000);
 }
+document.querySelector('#scan')?.addEventListener('input', event => {
+  const code = /^KD-([0-9]+)$/.exec(event.target.value.trim());
+  if (!code) return;
+  document.querySelectorAll('select[name="id"]').forEach(select => {
+    if ([...select.options].some(option => option.value === code[1])) select.value = code[1];
+  });
+});

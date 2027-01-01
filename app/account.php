@@ -85,11 +85,11 @@ function account_routes(string $path,string $method): void {
             case '/account/import':
                 if($c['wholesale_status']!=='approved') fail('فقط مشتری عمده',403);
                 $f=$_FILES['file']??[];
-                if(($f['error']??1)!==UPLOAD_ERR_OK || $f['size']>100000) fail();
-                $h=fopen($f['tmp_name'],'r'); $cart=[];
-                while($r=fgetcsv($h,0,',','"','')){
+                $cart=[];
+                foreach(import_rows($f) as $r){
                     $sku=trim(str_replace("\xEF\xBB\xBF",'',$r[0]??''));
-                    if(strtolower($sku)==='sku') continue;
+                    if(strtolower($sku)==='sku' && strtolower(trim($r[1]??''))==='qty') continue;
+                    if(count($cart)>=100) fail('حداکثر ۱۰۰ ردیف مجاز است.');
                     $p=row('SELECT id,available FROM catalog WHERE sku=? AND active',[$sku]);
                     if(!$p || !preg_match('/^[1-9][0-9]{0,4}$/D',$r[1]??'') || isset($cart[$p['id']]) || $r[1]>$p['available']) fail('شناسه تکراری، ناشناخته یا تعداد نامعتبر است.');
                     $cart[$p['id']]=(int)$r[1];
@@ -113,7 +113,7 @@ function account_routes(string $path,string $method): void {
         form('/account/logout','','خروج'));
     $body.=report('اعلان‌ها',['پیام','زمان'],sql('SELECT message,created_at::timestamp(0) FROM notices WHERE customer_id=? ORDER BY id DESC LIMIT 20',[$id]));
     $body.=card('خرید عمده • '.$status[$c['wholesale_status']],$c['wholesale_status']==='approved'?
-        form('/account/import',input('file','خروجی CSV اکسل با دو ستون sku,qty','','file'),'جایگزینی سبد از فایل'):
+        form('/account/import',input('file','فایل XLSX یا CSV اکسل با دو ستون sku,qty','','file'),'جایگزینی سبد از فایل'):
         form('/account/wholesale',input('business','نام شرکت یا مرکز').input('registration','شناسه ثبت').input('file','مدرک JPG یا PDF تا دو مگابایت','','file',''),'درخواست بررسی'));
     $orders='';
     foreach(sql('SELECT o.*, (SELECT tracking_code FROM shipping_events WHERE order_id=o.id ORDER BY id DESC LIMIT 1) AS tracking FROM orders o WHERE customer_id=? ORDER BY id DESC LIMIT 100',[$id]) as $o){

@@ -107,7 +107,7 @@ function authorize(string $path,string $method): void {
     if(in_array($path,['/admin/login','/admin/logout'],true)) return;
     $role=$_SESSION['admin_role']??'';
     $sales=['/manage/sales','/manage/support','/manage/label','/admin/order-status'];
-    $warehouse=['/manage/inventory','/admin/stock-adjust','/manage/label'];
+    $warehouse=['/manage/inventory','/manage/barcode','/admin/stock-adjust','/manage/label'];
     $owner=['/manage/security','/manage/operations','/manage/finance','/manage/services','/manage/export','/manage/log','/manage/document'];
     if(!isset($_SESSION['admin_id']) || !match($role){
         'superadmin'=>true,'manager'=>!in_array($path,$owner,true),

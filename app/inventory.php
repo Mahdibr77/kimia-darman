@@ -4,6 +4,19 @@ declare(strict_types=1);
 function products_list(): array {
     return sql("SELECT id,concat('#',id,' • ',name,' • ',sku) FROM products ORDER BY name")->fetchAll(PDO::FETCH_KEY_PAIR);
 }
+function barcode(): never {
+    $id=(int)($_GET['id']??0);
+    if(!val('SELECT id FROM products WHERE id=?',[$id])) fail('محصول یافت نشد.',404);
+    $process=proc_open(['/usr/bin/zint','--barcode=20','--filetype=SVG','--direct','--data=KD-'.$id],
+        [1=>['pipe','w'],2=>['file','/dev/null','a']],$pipes);
+    if(!is_resource($process)) fail('ساخت بارکد ممکن نشد.',503);
+    $svg=stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    if(proc_close($process)!==0 || !str_contains($svg,'<svg')) fail('خطای بارکد',503);
+    header('Content-Type: image/svg+xml');
+    echo $svg;
+    exit;
+}
 function inventory(string $method): never {
     if($method==='POST'){
         $op=field('op');$pid=num('id',1);
@@ -40,7 +53,10 @@ function inventory(string $method): never {
     }
     $s=report('هشدار حد سفارش',['کالا','قابل فروش','حد سفارش'],sql('SELECT name,available,reorder_at FROM catalog WHERE available<=reorder_at AND active ORDER BY available'));
     $s.=report('سررسید انقضا',['محصول','بچ','انبار','تعداد','مهلت'],sql("SELECT p.name,batch,warehouse,quantity,CASE WHEN expires<CURRENT_DATE THEN 'منقضی' WHEN expires<=CURRENT_DATE+30 THEN 'تا ۳۰ روز' WHEN expires<=CURRENT_DATE+60 THEN 'تا ۶۰ روز' ELSE 'تا ۹۰ روز' END FROM lots JOIN products p ON p.id=product_id WHERE quantity>0 AND expires<=CURRENT_DATE+90 ORDER BY expires"));
-    $list=select_box('id',products_list());
+    $products=products_list();
+    $list=select_box('id',$products);
+    $s.=card('بارکد داخلی','<form method="get" action="/manage/barcode">'.$list.'<button>نمایش و چاپ بارکد</button></form>');
+    $s.='<label>اسکن با بارکدخوان یا ورود کد داخلی<input id="scan" type="text" placeholder="KD-123"></label>';
     $qty=input('quantity','تعداد',1,'number');
     $s.=card('ورود بچ جدید • افزایش موجودی',form('/manage/inventory',op('lot').$list.input('warehouse','انبار').input('batch','شماره بچ').input('serial','سریال یکتا','','text','').input('manufactured','تولید','','date','').input('expires','انقضا','','date','').$qty,'ورود به انبار'));
     $s.=report('موجودی انبارها',['شناسه بچ','محصول','انبار','بچ','سریال','تولید','انقضا','تعداد'],sql('SELECT l.id,p.name,warehouse,batch,serial,manufactured,expires,quantity FROM lots l JOIN products p ON p.id=product_id ORDER BY l.id DESC LIMIT 500'));

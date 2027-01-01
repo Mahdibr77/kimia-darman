@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['core','orders','store','account','inventory','office','services','operations','gateway'] as $module) require_once __DIR__.'/'.$module.'.php';
+foreach(['core','orders','store','account','inventory','office','services','operations','gateway','import'] as $module) require_once __DIR__.'/'.$module.'.php';
 verify_devices();
 authorize($path,$method);
 if($path==='/management' && isset($_SESSION['admin_role'])){
@@ -11,6 +11,7 @@ if($path==='/gateway' && $method==='POST') gateway();
 account_routes($path,$method);
 store_routes($path,$method);
 match($path){
+    '/manage/barcode'=>barcode(),
     '/manage/inventory'=>inventory($method),
     '/manage/pricing'=>pricing($method),
     '/manage/reports'=>sales_report(),
