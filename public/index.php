@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
+ini_set('session.use_strict_mode','1');
+ini_set('session.cookie_httponly','1');
+ini_set('session.cookie_samesite','Strict');
+if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ini_set('session.cookie_secure','1');
 session_start();
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('X-Frame-Options: DENY');
 require __DIR__ . '/../app/bootstrap.php';
 $db = db();
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -36,7 +43,7 @@ function social_links(): string {
 function page(string $title, string $body): never {
   echo '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.e($title).' | کیمیا درمان</title><style>
   body{font-family:Tahoma,Arial;background:#f5f7fa;color:#17212b;margin:0}header{background:#fff;border-bottom:1px solid #e3e8ee;padding:18px 5%;display:flex;justify-content:space-between;align-items:center}header b{font-size:22px;color:#c92735}main{max-width:1100px;margin:32px auto;padding:0 16px}.card{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:20px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}input,textarea,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd5df;border-radius:8px;margin:6px 0 14px}button,.btn{background:#bd2635;color:white;border:0;border-radius:8px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block}small{color:#65717e}.price{font-weight:bold;font-size:18px;color:#bd2635}footer{text-align:center;padding:35px;color:#697586}.social{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin-top:14px}.social a{background:#fff;border:1px solid #dce3ea;border-radius:999px;padding:8px 13px;color:#344454;text-decoration:none;font-size:14px}.social a:hover{border-color:#bd2635;color:#bd2635}@media(max-width:600px){header{display:block}header nav{margin-top:12px}}
-  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a>　<a href="/admin">مدیریت</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته'.social_links().'</footer></html>'; exit;
+  </style><header><b>♥ کیمیا درمان</b><nav><a href="/">فروشگاه</a>　<a href="/cart">سبد خرید</a></nav></header><main><h1>'.e($title).'</h1>'.$body.'</main><footer>🏪 کیمیا درمان؛ ارائه خدمات به سراسر کشور　☎️ پشتیبانی ۲۴ ساعته'.social_links().'</footer></html>'; exit;
 }
 function csrf(): string { return '<input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'">'; }
 function check_csrf(): void { if (!hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'] ?? '')) { http_response_code(419); page('درخواست نامعتبر','<p>صفحه را تازه‌سازی کنید.</p>'); } }
@@ -62,6 +69,27 @@ if ($path==='/checkout' && $method==='POST') {
  $s->execute([trim($_POST['name']),trim($_POST['phone']),$_POST['type']==='wholesale'?'wholesale':'retail',$_POST['shipping'],trim($_POST['address']),json_encode($items,JSON_UNESCAPED_UNICODE),$total]);
  unset($_SESSION['cart']); page('درخواست ثبت شد','<section class="card">درخواست سفارش ثبت شد. پرداخت آنلاین هنوز فعال نشده است؛ تیم فروش برای هماهنگی با شما تماس می‌گیرد.</section>');
 }
+if ($path==='/admin') { header('Location: /management', true, 302); exit; }
+if ($path==='/management/login' && $method==='GET') {
+ $body='<section class="card" style="max-width:440px;margin:40px auto"><h2>ورود امن مدیریت</h2><p><small>این بخش فقط برای مدیران مجاز است.</small></p><form method="post" action="/management/login">'.csrf().'<label>نام کاربری</label><input name="username" autocomplete="username" required maxlength="80"><label>گذرواژه</label><input name="password" type="password" autocomplete="current-password" required><button>ورود به مدیریت</button></form></section>';
+ page('ورود مدیریت',$body);
+}
+if ($path==='/management/login' && $method==='POST') {
+ check_csrf();
+ $username=trim((string)($_POST['username']??''));$password=(string)($_POST['password']??'');
+ $q=$db->prepare('SELECT id,password_hash,role,is_active FROM admin_users WHERE username=? LIMIT 1');$q->execute([$username]);$admin=$q->fetch();
+ if($admin && $admin['is_active'] && password_verify($password,(string)$admin['password_hash'])){
+   session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=(int)$admin['id'];$_SESSION['admin_role']=$admin['role'];
+   $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$admin['id'],'login','ورود موفق']);
+   header('Location: /management');exit;
+ }
+ usleep(350000);
+ http_response_code(401);
+ page('ورود ناموفق','<section class="card">نام کاربری یا گذرواژه صحیح نیست.</section><p><a href="/management/login">تلاش دوباره</a></p>');
+}
+if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { header('Location: /management/login'); exit; }
+if ($path==='/management' && $method==='GET') { header('Location: /admin/dashboard'); exit; }
+if ($path==='/admin/dashboard' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { http_response_code(403); page('دسترسی غیرمجاز',''); }
 if ($path==='/admin' && $method==='GET') {
  $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز مدیریت از تنظیمات امن سرور خوانده می‌شود.</small></section>';
  if(($_SESSION['admin']??false)===true){
@@ -108,8 +136,8 @@ if ($path==='/admin' && $method==='GET') {
  }
  page('پنل مدیریت',$body);
 }
-if ($path==='/admin/login' && $method==='POST') {check_csrf();$expected=getenv('ADMIN_PASSWORD')?:'';if($expected!==''&&hash_equals($expected,(string)$_POST['password'])){session_regenerate_id(true);$_SESSION['admin']=true;header('Location: /admin');exit;}page('ورود ناموفق','<p>اطلاعات ورود صحیح نیست یا رمز مدیر تنظیم نشده است.</p>');}
-if ($path==='/admin/logout') {session_destroy();header('Location: /admin');exit;}
+if ($path==='/admin/login') { header('Location: /management/login', true, 302); exit; }
+if ($path==='/admin/logout' || $path==='/management/logout') { if(isset($_SESSION['admin_id'])){$log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$_SESSION['admin_id'],'logout','خروج']);} $_SESSION=[]; if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);} session_destroy();header('Location: /management/login');exit;}
 if ($path==='/admin/category' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
  $name=trim((string)($_POST['name']??''));$slug=strtolower(trim((string)($_POST['slug']??'')));$parent=($_POST['parent_id']??'')!==''?(int)$_POST['parent_id']:null;
