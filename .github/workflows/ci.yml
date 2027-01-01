@@ -32,4 +32,25 @@ jobs:
       - name: Compose validation
         run: |
           cp .env.example .env
+          sed -i 's/REPLACE_WITH_LONG_RANDOM_SECRET/ci-db-secret/;s/REPLACE_WITH_ANOTHER_LONG_RANDOM_SECRET/ci-admin-secret/' .env
           docker compose config --quiet
+      - name: Build and runtime smoke test
+        run: |
+          cat > compose.ci.yml <<'YAML'
+          services:
+            app:
+              ports:
+                - "127.0.0.1:18080:80"
+          YAML
+          docker compose -f docker-compose.yml -f compose.ci.yml build app
+          docker compose -f docker-compose.yml -f compose.ci.yml up -d db app
+          cleanup() { docker compose -f docker-compose.yml -f compose.ci.yml down -v; }
+          trap cleanup EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/ >/tmp/kimia-home.html; then break; fi
+            sleep 3
+          done
+          grep -q 'کیمیا درمان' /tmp/kimia-home.html
+          curl -fsS http://127.0.0.1:18080/admin >/tmp/kimia-admin.html
+          grep -q 'ورود مدیر' /tmp/kimia-admin.html
+          docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color
