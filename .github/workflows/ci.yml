@@ -50,7 +50,15 @@ jobs:
           YAML
           docker compose -f docker-compose.yml -f compose.ci.yml build app
           docker compose -f docker-compose.yml -f compose.ci.yml up -d db app
-          cleanup() { docker compose -f docker-compose.yml -f compose.ci.yml down -v; }
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              docker compose -f docker-compose.yml -f compose.ci.yml ps || true
+              docker compose -f docker-compose.yml -f compose.ci.yml logs --no-color app db || true
+            fi
+            docker compose -f docker-compose.yml -f compose.ci.yml down -v
+            return "$status"
+          }
           trap cleanup EXIT
           ok=0
           for i in $(seq 1 30); do
