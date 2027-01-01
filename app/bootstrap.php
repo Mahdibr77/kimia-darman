@@ -7,6 +7,11 @@ function connect_db(): PDO {
 function db(): PDO {
  static $pdo=null; if($pdo instanceof PDO)return $pdo;
  $pdo=connect_db();
+ $pdo->exec("SET TIME ZONE 'Asia/Tehran'");
+ if ($pdo->query("SELECT to_regclass('public.site_settings')")->fetchColumn()
+     && $pdo->query("SELECT 1 FROM site_settings WHERE setting_key='commerce_schema'")->fetchColumn()) return $pdo;
+ $pdo->beginTransaction();
+ $pdo->query('SELECT pg_advisory_xact_lock(734822)');
  $pdo->exec("ALTER TABLE customers ADD COLUMN IF NOT EXISTS password_hash TEXT;
    CREATE TABLE IF NOT EXISTS admin_users (
      id BIGSERIAL PRIMARY KEY,
@@ -40,5 +45,9 @@ function db(): PDO {
    setting_value TEXT NOT NULL DEFAULT '',
    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
  )");
+ if (!$pdo->query("SELECT 1 FROM site_settings WHERE setting_key='commerce_schema'")->fetchColumn()) {
+   $pdo->exec(file_get_contents(__DIR__.'/../database/commerce.sql'));
+ }
+ $pdo->commit();
  return $pdo;
 }
