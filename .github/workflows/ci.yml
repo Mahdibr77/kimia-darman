@@ -45,9 +45,31 @@ jobs:
           bash tests/smoke.sh
       - name: Build and runtime smoke test
         run: |
+          mkdir -p fixture
+          cp tests/adapter.py fixture/
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=stub -addext "subjectAltName=DNS:stub" -keyout fixture/private.pem -out fixture/public.pem
+          echo 'openssl.cafile=/fixture/public.pem' > fixture/test.ini
           cat > compose.ci.yml <<'YAML'
           services:
+            stub:
+              image: python:3.12-alpine
+              command: ["python", "/fixture/adapter.py"]
+              networks: [private]
+              volumes: ["./fixture:/fixture:ro"]
             app:
+              volumes:
+                - ./fixture/public.pem:/fixture/public.pem:ro
+                - ./fixture/test.ini:/usr/local/etc/php/conf.d/test.ini:ro
+              environment:
+                KIMIA_PAYMENT_A_URL: https://stub:8443/payment
+                KIMIA_PAYMENT_A_KEY: local-fixture
+                KIMIA_PAYMENT_A_HOST: stub
+                KIMIA_TOROB_URL: https://stub:8443/catalog
+                KIMIA_TOROB_KEY: local-fixture
+                KIMIA_AI_URL: https://stub:8443/ai
+                KIMIA_AI_KEY: local-fixture
+                KIMIA_POST_URL: https://stub:8443/post
+                KIMIA_POST_KEY: local-fixture
               ports:
                 - "127.0.0.1:18080:80"
           YAML
@@ -62,7 +84,7 @@ jobs:
             return "$status"
           }
           trap cleanup EXIT
-          docker compose -f docker-compose.yml -f compose.ci.yml up -d --wait --wait-timeout 180 db app
+          docker compose -f docker-compose.yml -f compose.ci.yml up -d --wait --wait-timeout 180 db app stub
           ok=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/ >/tmp/kimia-home.html; then ok=1; break; fi
@@ -79,6 +101,9 @@ jobs:
           export ADMIN_SETUP_TOKEN="$(sed -n 's/^ADMIN_SETUP_TOKEN=//p' .env)"
           python3 tests/runtime.py
           docker compose -f docker-compose.yml -f compose.ci.yml exec -T app php /var/www/html/app/worker.php
+          docker compose exec -T db sh -ec 'psql -XAt -U "$POSTGRES_USER" "$POSTGRES_DB"' <<'SQL' | grep -qx '1|1|1'
+          SELECT (SELECT count(*) FROM imports WHERE remote_id='local-order'),(SELECT count(*) FROM shipping_events WHERE tracking_code='LOCAL-TRACKING'),(SELECT count(*) FROM jobs WHERE kind='sync_torob' AND state='done');
+          SQL
           bash tests/backup-roundtrip.sh
           bash scripts/integrity.sh record
           bash scripts/integrity.sh check

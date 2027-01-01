@@ -213,6 +213,24 @@ class StoreTest(unittest.TestCase):
         self.assertIn("موجودی 0 ", self.request("/"))
         print("Concurrent checkout for the last five units passed")
 
+        self.request("/manage/services", admin | {"op": "draft", "id": pid}, redirect="/manage/services")
+        self.assertIn("Fixture suggestion", self.request("/manage/services"))
+        self.assertNotIn("Fixture suggestion", self.request("/"))
+        self.request("/manage/services", admin | {"op": "sync", "provider": "torob", "minutes": 0}, redirect="/manage/services")
+        self.request("/admin/order-status", admin | {"id": 1, "status": "confirmed"}, redirect="/admin")
+        self.request("/manage/sales", admin | {"id": 1, "op": "ship"}, redirect="/manage/sales")
+        self.request("/admin/stock-adjust", admin | {"product_id": pid, "delta": 1, "reason": "purchase"}, redirect="/admin")
+        buyer.request("/cart", profile | {"id": pid}, redirect="/cart")
+        result = buyer.request("/checkout", fields | {"payment": "manual"})
+        oid = re.search(r"سفارش شماره ([0-9]+)", result)[1]
+        gateway = profile | {"id": oid, "provider": "payment_a"}
+        buyer.request("/gateway", gateway | {"action": "start"}, redirect="https://stub/checkout")
+        self.request("/admin/order-status", admin | {"id": oid, "status": "cancelled"}, status=409)
+        buyer.request("/gateway", gateway | {"action": "verify"}, redirect="/invoice?id=" + oid)
+        buyer.request("/gateway", gateway | {"action": "verify"}, status=409)
+        self.assertIn("payment_a:local-receipt", self.request("/manage/export"))
+        print("Isolated adapter checkout, duplicate verification and draft review passed")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
