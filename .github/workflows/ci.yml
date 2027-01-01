@@ -106,5 +106,6 @@ jobs:
           SQL
           bash tests/upgrade.sh
           bash tests/backup-roundtrip.sh
+          python3 tests/seo_scale.py
           bash scripts/integrity.sh record
           bash scripts/integrity.sh check

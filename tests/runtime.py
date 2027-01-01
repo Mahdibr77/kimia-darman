@@ -241,7 +241,6 @@ class StoreTest(unittest.TestCase):
         self.assertIn("payment_a:local-receipt", self.request("/manage/export"))
         print("Isolated adapter checkout, duplicate verification and draft review passed")
 
-
         self.seo_checks(admin, pid)
 
     def seo_checks(self, admin, pid):

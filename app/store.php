@@ -45,7 +45,7 @@ function store_routes(string $path,string $method): void {
             $s.=report('قیمت عمده برحسب تعداد',['از تعداد','قیمت واحد به ریال'],sql('SELECT minimum,GREATEST(price,?::bigint) FROM rates WHERE product_id=? AND (customer_id IS NULL OR customer_id=?) ORDER BY minimum',[floor_price($p),$id,$c['id']]));
         }
         $s.='<h2>محصولات مرتبط</h2><div class="grid">';
-        foreach(sql('SELECT * FROM catalog WHERE active AND id<>? AND category=? ORDER BY id DESC LIMIT 3',[$id,$p['category']]) as $other) $s.=product_tile($other,$c);
+        foreach(sql('SELECT * FROM catalog WHERE active AND id<>? AND (category_id=? OR (category_id IS NULL AND category=?)) ORDER BY id DESC LIMIT 3',[$id,$p['category_id'],$p['category']]) as $other) $s.=product_tile($other,$c);
         page($p['name'],$s.'</div>');
     }
     if($path==='/compare'){
@@ -68,7 +68,14 @@ function store_routes(string $path,string $method): void {
         $s='<section class="hero"><div><small>خرید سازمانی</small><h2>'.e(setting('banner','تأمین تجهیزات پزشکی برای مراکز درمانی')).'</h2></div><a class="btn" href="/account">ورود به بخش خرید عمده ←</a></section>'.
             '<form class="search" action="/"><input aria-label="جست‌وجو" type="search" name="q" value="'.e($q).'" placeholder="نام، دسته‌بندی یا بارکد محصول"><button>جست‌وجو</button></form>'.category_nav().'<div class="grid">';
         $page=listing_page();
-        $rows=sql("SELECT * FROM catalog WHERE active AND strpos(lower(translate(concat_ws(' ',name,sku,category),'يکك‌أۀ','یکک اه')),?)>0 ORDER BY id DESC LIMIT 25 OFFSET ?",[$q,($page-1)*24])->fetchAll();
+        $offset=($page-1)*24;
+        if($q===''){
+            $rows=sql('SELECT * FROM catalog WHERE active ORDER BY id DESC LIMIT 25 OFFSET ?',[$offset])->fetchAll();
+        }else{
+            $rows=sql("SELECT p.* FROM catalog p LEFT JOIN categories c ON c.id=p.category_id AND c.active
+                WHERE p.active AND strpos(lower(translate(concat_ws(' ',p.name,p.sku,p.category,c.name),'يکك‌أۀ','یکک اه')),?)>0
+                ORDER BY p.id DESC LIMIT 25 OFFSET ?",[$q,$offset])->fetchAll();
+        }
         if(!$rows && $page>1) fail('صفحه یافت نشد.',404);
         if($q==='') seo_listing('/',$page,setting('home_title')?:'فروشگاه کیمیا درمان',setting('home_desc')?:STORE_DESCRIPTION,array_slice($rows,0,24),'/product?id=');
         if(!$rows && $q!=='' && strlen($q)<80){
