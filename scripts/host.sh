@@ -39,7 +39,11 @@ SQL
       cert=$(timeout 10 openssl s_client -connect "$domain:443" -servername "$domain" </dev/null 2>/dev/null | openssl x509 -noout -enddate || echo unavailable)
       sha=$(curl -fsSL --max-time 10 https://api.github.com/repos/Mahdibr77/kimia-darman/commits/main | python3 -c 'import sys,json;print(json.load(sys.stdin)["sha"][:12])' || echo unknown)
       installed=$(head -c12 .installed-commit 2>/dev/null || echo unknown)
-      result="Load $(cut -d' ' -f1 /proc/loadavg) RAM $(free -m | awk '/Mem:/{print $3"/"$2}') MB disk $(df -P . | tail -1 | awk '{print $5}') Docker $(docker compose ps --services --status running | paste -sd, -) TLS $cert main $sha local $installed"
+      integrity=unknown
+      if [[ -s .kimia-files.sha256 ]]; then
+        if bash scripts/integrity.sh check; then integrity=ok; else integrity=changed; fi
+      fi
+      result="Files $integrity Load $(cut -d' ' -f1 /proc/loadavg) RAM $(free -m | awk '/Mem:/{print $3"/"$2}') MB disk $(df -P . | tail -1 | awk '{print $5}') Docker $(docker compose ps --services --status running | paste -sd, -) TLS $cert main $sha local $installed"
       state=done ;;
     *) exit 1 ;;
   esac

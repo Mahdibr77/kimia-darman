@@ -79,3 +79,6 @@ jobs:
           export ADMIN_SETUP_TOKEN="$(sed -n 's/^ADMIN_SETUP_TOKEN=//p' .env)"
           python3 tests/runtime.py
           docker compose -f docker-compose.yml -f compose.ci.yml exec -T app php /var/www/html/app/worker.php
+          bash tests/backup-roundtrip.sh
+          bash scripts/integrity.sh record
+          bash scripts/integrity.sh check

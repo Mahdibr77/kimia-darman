@@ -8,7 +8,7 @@ document.getElementById('theme')?.addEventListener('click', () => {
 if (document.querySelector('[data-refresh]')) {
   setInterval(() => {
     if (!document.hidden && !document.querySelector('form:focus-within,details[open]')) location.reload();
-  }, 60000);
+  }, document.querySelector('[data-jobs]') ? 5000 : 60000);
 }
 document.querySelector('#scan')?.addEventListener('input', event => {
   const code = /^KD-([0-9]+)$/.exec(event.target.value.trim());

@@ -40,6 +40,7 @@ update_kimia() {
     echo 'Previous application restored. Database volume preserved.'
     exit 1
   fi
+  bash scripts/integrity.sh record
   printf '%s\n' "$sha" > .installed-commit
   echo "Updated $sha"
 }

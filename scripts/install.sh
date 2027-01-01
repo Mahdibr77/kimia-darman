@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 [[ "${EUID}" -eq 0 ]] || { echo "Run with sudo: curl ... | sudo bash"; exit 1; }
 APP_DIR="/opt/kimia-darman"
-REPO="https://api.github.com/repos/Mahdibr77/kimia-darman/tarball/main"
+REPO="https://api.github.com/repos/Mahdibr77/kimia-darman"
 TMP_DIR="$(mktemp -d)"
 cleanup() { rm -rf "$TMP_DIR"; }
 on_error() { local line="$1"; echo "INSTALL FAILED at line $line. Review the error above; no destructive cleanup was performed." >&2; }
@@ -31,7 +31,9 @@ fi
 systemctl enable --now docker
 
 echo "[3/8] Downloading the latest main branch source..."
-curl -fL --retry 4 --retry-delay 2 "$REPO" -o "$TMP_DIR/source.tar.gz"
+revision=$(curl -fsSL --retry 3 "$REPO/commits/main" | python3 -c 'import sys,json;print(json.load(sys.stdin)["sha"])')
+[[ $revision =~ ^[0-9a-f]{64}$ ]]
+curl -fL --retry 4 --retry-delay 2 "$REPO/tarball/$revision" -o "$TMP_DIR/source.tar.gz"
 mkdir "$TMP_DIR/source"
 tar -xzf "$TMP_DIR/source.tar.gz" --strip-components=1 -C "$TMP_DIR/source"
 for required in docker-compose.yml Dockerfile Caddyfile .env.example public/index.php app/bootstrap.php database/init.sql database/commerce.sql scripts/ensure-setup-key.sh; do
@@ -104,6 +106,8 @@ echo "[7/8] Validating Compose configuration and starting services..."
 docker compose config --quiet
 docker compose up -d --build --wait --wait-timeout 180
 docker compose exec -T app php -r 'exit(@file_get_contents("http://127.0.0.1/")===false ? 1 : 0);'
+bash scripts/integrity.sh record
+echo "$revision" > .installed-commit
 docker compose ps
 
 echo "[8/8] Installation command completed."

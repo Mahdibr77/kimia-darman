@@ -18,7 +18,7 @@ function operations(string $method,string $path): never {
         foreach(['status'=>'بررسی سلامت و نسخه','backup'=>'درخواست بکاپ','update'=>'به‌روزرسانی از main پس از بکاپ'] as $kind=>$label)
             $s.=form('/manage/operations',op($kind),$label);
     }else $s.='<p>برای بکاپ و به‌روزرسانی، عامل میزبان باید روی سرور فعال شود.</p>';
-    $s.='<a href="/manage/log">دریافت گزارش عملیات</a><div data-refresh></div>';
+    $s.='<a href="/manage/log">دریافت گزارش عملیات</a><div data-refresh data-jobs></div>';
     $s.=report('صف عملیات',['شماره','نوع','وضعیت','گزارش','زمان'],sql('SELECT id,kind,state,detail,created_at FROM jobs ORDER BY id DESC LIMIT 50'));
     panel('سلامت و عملیات سرور',$s);
 }
