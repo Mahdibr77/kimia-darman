@@ -146,6 +146,7 @@ function store_routes(string $path,string $method): void {
             foreach(json_decode($o['items'],true) as $line) $s.='<p>'.e($line['name']).' × '.$line['qty'].' • '.number_format($line['unit_price']).' ریال</p>';
             $s.='کرایه '.number_format($o['freight']).' • تخفیف '.number_format($o['discount']).' • جمع '.number_format($o['total']).' ریال • '.e($o['payment_status']);
         }
+        if($path==='/invoice') $s.=payment_controls($o);
         page(($path==='/invoice'?'صورتحساب':'برچسب ارسال').' شماره '.$id,$s.'<p><button onclick="print()">چاپ و ذخیره PDF</button></p>');
     }
 }

@@ -78,3 +78,4 @@ jobs:
           grep -q 'راه‌اندازی اولیه مدیر اصلی' /tmp/kimia-admin.html
           export ADMIN_SETUP_TOKEN="$(sed -n 's/^ADMIN_SETUP_TOKEN=//p' .env)"
           python3 tests/runtime.py
+          docker compose -f docker-compose.yml -f compose.ci.yml exec -T app php /var/www/html/app/worker.php

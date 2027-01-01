@@ -1,12 +1,13 @@
 <?php
 declare(strict_types=1);
-foreach(['core','orders','store','account','inventory','office','services','operations'] as $module) require_once __DIR__.'/'.$module.'.php';
+foreach(['core','orders','store','account','inventory','office','services','operations','gateway'] as $module) require_once __DIR__.'/'.$module.'.php';
 verify_devices();
 authorize($path,$method);
 if($path==='/management' && isset($_SESSION['admin_role'])){
     if($_SESSION['admin_role']==='sales') go('/manage/sales');
     if($_SESSION['admin_role']==='warehouse') go('/manage/inventory');
 }
+if($path==='/gateway' && $method==='POST') gateway();
 account_routes($path,$method);
 store_routes($path,$method);
 match($path){

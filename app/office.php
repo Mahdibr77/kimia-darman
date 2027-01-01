@@ -22,7 +22,7 @@ function sales_report(): never {
             FROM orders WHERE payment_status='paid' AND status<>'cancelled' GROUP BY 1 ORDER BY 1 DESC LIMIT 12")->fetchAll();
         $max=max([1,...array_column($rows,'revenue')]);
         $chart='';
-        foreach($rows as $r) $chart.='<div>'.$r['period'].' • '.$r['count'].' سفارش • فروش '.number_format($r['revenue']).' • سود برآوردی '.number_format($r['profit']).'<meter max="'.$max.'" value="'.$r['revenue'].'"></meter></div>';
+        foreach($rows as $r) $chart.='<div>'.$r['period'].' • '.$r['count'].' سفارش • فروش '.number_format((int)$r['revenue']).' • سود برآوردی '.number_format((int)$r['profit']).'<meter max="'.$max.'" value="'.$r['revenue'].'"></meter></div>';
         $s.=card('فروش برحسب '.$label,$chart?:'هنوز پرداختی ثبت نشده است.');
     }
     $s.=report('فروش ۳۰ روزه و پیشنهاد خرید ۱۴ روز آینده',['کالا','فروش','موجودی','پیشنهاد خرید'],sql("WITH sold AS (
@@ -42,6 +42,12 @@ function shipping_page(string $method): never {
             sql('INSERT INTO delivery_rates VALUES(?,?,?,?,?) ON CONFLICT(carrier,destination) DO UPDATE SET base=excluded.base,per_kg=excluded.per_kg,free_from=excluded.free_from',
                 [$carrier,field('city',80),num('base'),num('kg',0,10000000),num('free')]);
         }elseif(post_text('op')==='status') order_state(num('id',1),field('status'));
+        elseif(post_text('op')==='ship'){
+            $id=num('id',1);
+            $carrier=val("SELECT shipping_method FROM orders WHERE id=? AND status IN ('confirmed','processing')",[$id]);
+            if(!in_array($carrier,['post','tipax'],true) || !service_ready($carrier)) fail();
+            sql('INSERT INTO dispatch(kind,order_id) VALUES(?,?)',[$carrier,$id]);
+        }
         else{
             $id=num('id',1);
             $o=row('SELECT * FROM orders WHERE id=?',[$id]);
@@ -57,10 +63,14 @@ function shipping_page(string $method): never {
     foreach(sql('SELECT * FROM orders ORDER BY id DESC LIMIT 100') as $o){
         $id=$o['id'];$lines='';
         foreach(json_decode($o['items'],true) as $l) $lines.='<p>'.e($l['name']).' × '.$l['qty'].' • تخصیص بچ '.e(json_encode($l['lots']??[])).'</p>';
+        if(service_ready($o['shipping_method']) && in_array($o['status'],['confirmed','processing'],true))
+            $lines.=form('/manage/sales',op('ship'),'درخواست ثبت مرسوله از سرویس حمل',$id);
         $s.='<details class="card"><summary>سفارش '.$id.' • '.e($o['customer_name']).' • '.STATES[$o['status']].'</summary>'.e($o['phone'].' • '.$o['address'].' • '.$o['delivery']).$lines.'<a href="/manage/label?id='.$id.'">چاپ برچسب</a>'.
             form('/manage/sales',op('status').select_box('status',STATES,$o['status']),'تغییر وضعیت',$id).
             form('/manage/sales',op('tracking').input('tracking','کد رهگیری'),'ثبت رهگیری',$id).'</details>';
     }
+    $s.=report('درخواست‌های سرویس حمل و پیامک',['شماره','نوع','سفارش','وضعیت'],sql('SELECT id,kind,order_id,state FROM dispatch ORDER BY id DESC LIMIT 100'));
+    $s.=report('سفارش‌های دریافتی بازارها • نیازمند بررسی و ثبت محلی',['منبع','مرجع','اقلام'],sql('SELECT provider,remote_id,items FROM imports ORDER BY created_at DESC LIMIT 100'));
     panel('سفارش‌ها و ارسال',$s);
 }
 function finance(string $method): never {
@@ -81,6 +91,7 @@ function finance(string $method): never {
             }
         }elseif(in_array($op,['paid','refund'],true)){
             $id=num('id',1);$o=row('SELECT * FROM orders WHERE id=? FOR UPDATE',[$id]);
+            if(val("SELECT id FROM payment_transactions WHERE order_id=? AND status='pending'",[$id])) fail('یک پرداخت در جریان است.',409);
             if(!$o || $o['status']==='cancelled' || $o['payment_method']==='wallet') fail('تراکنش قابل ثبت نیست.',409);
             $paid=$op==='paid';
             if($o['payment_status']!==($paid?'unpaid':'paid') || num('amount')!==$o['total']) fail('مبلغ یا وضعیت با سفارش تطابق ندارد.',409);

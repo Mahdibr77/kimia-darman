@@ -124,6 +124,7 @@ function order_state(int $id,string $status): void {
     if(!$o || in_array($o['status'],['completed','cancelled'],true)) fail('وضعیت نهایی قابل تغییر نیست.',409);
     $cid=$o['customer_id'];
     if($cid) sql('SELECT id FROM customers WHERE id=? FOR UPDATE',[$cid]);
+    if($status==='cancelled' && val("SELECT id FROM payment_transactions WHERE order_id=? AND status='pending'",[$id])) fail('ابتدا رسید پرداخت را بررسی کنید.',409);
     if($status==='cancelled' && $o['reserved']){
         if($o['status']==='shipped' || ($o['payment_status']==='paid' && $o['payment_method']!=='wallet')) fail('ابتدا مرجوعی یا بازپرداخت را بررسی کنید.',409);
         foreach(json_decode($o['items'],true) as $line){
@@ -146,6 +147,8 @@ function order_state(int $id,string $status): void {
         sql('UPDATE orders SET reward=? WHERE id=?',[$reward,$id]);
     }
     sql('UPDATE orders SET status=?,updated_at=now() WHERE id=?',[$status,$id]);
+    if(service_ready('sms') && getenv('KIMIA_SEND_STATUS')==='1' && $status!==$o['status'])
+        sql("INSERT INTO dispatch(kind,order_id) VALUES('sms',?)",[$id]);
     if($cid) notice($cid,"سفارش $id • ".STATES[$status]);
     db()->commit();
 }
