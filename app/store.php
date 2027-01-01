@@ -138,6 +138,10 @@ function store_routes(string $path,string $method): void {
             input('delivery','زمان پیشنهادی تحویل','','datetime-local','').input('coupon','کد تخفیف','','text','').select_box('payment',$pay).input('preview','',1,'hidden');
         page('سبد خرید',$s.card('جمع کالاها '.number_format($sum).' ریال',form('/checkout',$fields,'بررسی پیش‌فاکتور')));
     }
+    if($path==='/payment-return'){
+        // The provider redirect may arrive without the Strict session cookie.
+        page('بازگشت از درگاه','<a class="btn" href="/invoice?id='.$id.'">باز کردن فاکتور برای بررسی رسید</a>');
+    }
     if($path==='/invoice' || $path==='/manage/label'){
         $o=row('SELECT * FROM orders WHERE id=?',[$id]);
         if(!$o || ($path==='/invoice' && (!$c || $o['customer_id']!==$c['id']))) fail('سفارش یافت نشد.',404);

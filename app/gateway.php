@@ -31,7 +31,7 @@ function gateway(): never {
             [$id,$provider,bin2hex(random_bytes(20)),$o['total']]);
     }
     db()->commit();
-    $payload=['action'=>$action,'order_id'=>$id,'merchant_reference'=>$pending['provider_reference'],'amount'=>$o['total'],'currency'=>'IRR','return_url'=>origin().'/invoice?id='.$id];
+    $payload=['action'=>$action,'order_id'=>$id,'merchant_reference'=>$pending['provider_reference'],'amount'=>$o['total'],'currency'=>'IRR','return_url'=>origin().'/payment-return?id='.$id];
     try{$result=adapter($provider,$payload);}catch(Throwable){fail('پاسخ درگاه دریافت نشد. وضعیت رسید را بررسی کنید.',503);}
     if($action==='start'){
         $url=$result['redirect']??'';
@@ -54,6 +54,7 @@ function gateway(): never {
         sql("UPDATE payment_transactions SET status='paid',safe_metadata=? WHERE id=?",[json_encode(['receipt'=>$ref]),$pending['id']]);
         sql("UPDATE orders SET payment_status='paid',updated_at=now() WHERE id=?",[$id]);
         if($o['payment_method']==='credit') sql('UPDATE customers SET debt=debt-? WHERE id=?',[$o['total'],$cid]);
+        award_points($id);
         notice($cid,"پرداخت سفارش $id تأیید شد.");
     }
     db()->commit();

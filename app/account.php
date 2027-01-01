@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 function account_login(array $user): never {
     if(!$user || !$user['is_active']) fail('حساب در دسترس نیست.',401);
+    sql('DELETE FROM attempts WHERE bucket=?',[hash('sha256','customer:'.$user['phone'])]);
+    if(isset($_SESSION['customer_id']) && $_SESSION['customer_id']!==$user['id']) unset($_SESSION['cart']);
     $_SESSION['customer_id']=$user['id'];
     register_device('customer',$user['id']);
     $_SESSION['cart']=json_decode($user['cart'],true) ?: ($_SESSION['cart']??[]);
@@ -38,6 +40,14 @@ function account_routes(string $path,string $method): void {
             $pass=post_text('password');
             if($path==='/account/register'){
                 if(strlen($pass)>72 || !preg_match('/\A.{10,}\z/su',$pass)) fail('گذرواژه حداقل ۱۰ نویسه و حداکثر ۷۲ بایت باشد.');
+                if(service_ready('sms')){
+                    if(post_text('otp')===''){
+                        send_code('register',$phone);
+                        page('تأیید شماره همراه',form('/account/register',input('phone','شماره همراه',$phone).
+                            input('name','نام',field('name',180)).input('otp','کد پیامکی').input('password','گذرواژه را دوباره وارد کنید','','password'),'ایجاد حساب'));
+                    }
+                    if(!verify_code('register',$phone)) fail('کد منقضی شده یا صحیح نیست.',401);
+                }
                 $c=row("INSERT INTO customers(full_name,phone,password_hash) VALUES(?,?,?) RETURNING *",[field('name',180),$phone,password_hash($pass,PASSWORD_DEFAULT)]);
                 account_login($c);
             }
@@ -55,8 +65,7 @@ function account_routes(string $path,string $method): void {
         switch($path){
             case '/account/logout':
                 if(post_text('all')) revoke_devices('customer',$id);
-                else sql('DELETE FROM devices WHERE token=?',[$_SESSION['customer_device']]);
-                $_SESSION=[];session_regenerate_id(true);go('/');
+                logout_devices();session_regenerate_id(true);go('/');
             case '/account/wholesale':
                 if($c['wholesale_status']==='approved') fail();
                 db()->beginTransaction();

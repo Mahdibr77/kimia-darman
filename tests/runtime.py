@@ -214,7 +214,10 @@ class StoreTest(unittest.TestCase):
         print("Concurrent checkout for the last five units passed")
 
         self.request("/manage/services", admin | {"op": "draft", "id": pid}, redirect="/manage/services")
-        self.assertIn("Fixture suggestion", self.request("/manage/services"))
+        self.request("/manage/services", admin | {"op": "analysis"}, redirect="/manage/services")
+        self.assertEqual(2, self.request("/manage/services").count("Fixture suggestion"))
+        self.request("/manage/finance", admin | {"op": "expense", "reference": "ad", "amount": 50}, redirect="/manage/finance")
+        self.assertIn("950 ریال", self.request("/manage/reports"))
         self.assertNotIn("Fixture suggestion", self.request("/"))
         self.request("/manage/services", admin | {"op": "sync", "provider": "torob", "minutes": 0}, redirect="/manage/services")
         self.request("/admin/order-status", admin | {"id": 1, "status": "confirmed"}, redirect="/admin")
@@ -226,6 +229,10 @@ class StoreTest(unittest.TestCase):
         gateway = profile | {"id": oid, "provider": "payment_a"}
         buyer.request("/gateway", gateway | {"action": "start"}, redirect="https://stub/checkout")
         self.request("/admin/order-status", admin | {"id": oid, "status": "cancelled"}, status=409)
+        returning = StoreTest()
+        returning.setUp()
+        self.assertIn("/invoice?id=" + oid, returning.request("/payment-return?id=" + oid))
+        self.assertFalse(returning.cookies)
         buyer.request("/gateway", gateway | {"action": "verify"}, redirect="/invoice?id=" + oid)
         buyer.request("/gateway", gateway | {"action": "verify"}, status=409)
         self.assertIn("payment_a:local-receipt", self.request("/manage/export"))

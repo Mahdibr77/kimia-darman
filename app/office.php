@@ -17,6 +17,10 @@ function navigation(): string {
 function panel(string $title,string $html): never { page($title,navigation().$html); }
 function sales_report(): never {
     $s='<div data-refresh><small>به‌روزرسانی هر دقیقه • مبالغ به ریال • مبنا سفارش پرداخت‌شده</small></div>';
+    $summary=row("SELECT coalesce(sum(total),0) AS sales,coalesce(sum(goods_cost+shipping_cost),0) AS costs,
+         (SELECT coalesce(sum(amount),0) FROM ledger WHERE kind='expense' AND created_at>=date_trunc('month',now())) AS expenses
+         FROM orders WHERE payment_status='paid' AND status<>'cancelled' AND created_at>=date_trunc('month',now())");
+    $s.=card('خالص ماه جاری با هزینه‌های ثبت‌شده',number_format($summary['sales']-$summary['costs']-$summary['expenses']).' ریال • هزینه‌های جانبی '.number_format((int)$summary['expenses']));
     foreach(['day'=>'روز','month'=>'ماه','year'=>'سال'] as $unit=>$label){
         $rows=sql("SELECT date_trunc('$unit',created_at)::date AS period,count(*) AS count,sum(total) AS revenue,sum(total-goods_cost-shipping_cost) AS profit
             FROM orders WHERE payment_status='paid' AND status<>'cancelled' GROUP BY 1 ORDER BY 1 DESC LIMIT 12")->fetchAll();
@@ -44,9 +48,11 @@ function shipping_page(string $method): never {
         }elseif(post_text('op')==='status') order_state(num('id',1),field('status'));
         elseif(post_text('op')==='ship'){
             $id=num('id',1);
-            $carrier=val("SELECT shipping_method FROM orders WHERE id=? AND status IN ('confirmed','processing')",[$id]);
+            db()->beginTransaction();
+            $carrier=val("SELECT shipping_method FROM orders WHERE id=? AND status IN ('confirmed','processing') FOR UPDATE",[$id]);
             if(!in_array($carrier,['post','tipax'],true) || !service_ready($carrier)) fail();
             sql('INSERT INTO dispatch(kind,order_id) VALUES(?,?)',[$carrier,$id]);
+            db()->commit();
         }
         else{
             $id=num('id',1);
@@ -77,10 +83,12 @@ function finance(string $method): never {
     if($method==='POST'){
         $op=field('op');
         db()->beginTransaction();
-        if($op==='coupon'){
+        if($op==='expense'){
+            sql("INSERT INTO ledger(kind,amount,reference) VALUES('expense',?,?)",[num('amount',1),'expense:'.field('reference',150)]);
+        }elseif($op==='coupon'){
             sql('INSERT INTO coupons VALUES(?,?,?,?)',[field('code',60),num('percent',1,100),num('remaining',1,100000),field('expires',10)]);
         }elseif(in_array($op,['limit','deposit'],true)){
-            $cid=num('id',1);$amount=num('amount',1);
+            $cid=num('id',1);$amount=num('amount',$op==='limit'?0:1);
             if($op==='limit'){
                 if(!val('UPDATE customers SET credit_limit=? WHERE id=? AND debt<=? RETURNING id',[$amount,$cid,$amount])) fail();
                 audit('credit_limit',"$cid • $amount");
@@ -100,6 +108,7 @@ function finance(string $method): never {
             sql('INSERT INTO ledger(customer_id,order_id,kind,amount,reference) VALUES(?,?,?,?,?)',[$cid,$id,$state,$paid?$o['total']:-$o['total'],'receipt:'.$ref]);
             sql('INSERT INTO payment_transactions(order_id,provider,provider_reference,amount,status) VALUES(?,?,?,?,?)',[$id,'manual',$ref,$o['total'],$state]);
             sql('UPDATE orders SET payment_status=?,shipping_cost=?,updated_at=now() WHERE id=?',[$state,num('cost',0,1000000000000,$o['shipping_cost']),$id]);
+            if($paid) award_points($id);
             if($paid && $o['payment_method']==='credit') sql('UPDATE customers SET debt=debt-? WHERE id=?',[$o['total'],$cid]);
             if($cid && !$paid && $o['reward']) sql('UPDATE customers SET points=points-? WHERE id=?',[$o['reward'],$cid]);
             if($cid) notice($cid,"تغییر وضعیت پرداخت سفارش $id • ".$state);
@@ -111,6 +120,7 @@ function finance(string $method): never {
     $s.=report('حساب مشتریان',['شناسه','نام','اعتبار','بدهی','کیف پول'],sql('SELECT id,full_name,credit_limit,debt,wallet FROM customers ORDER BY id DESC LIMIT 200'));
     $s.=card('اعتبار و کیف پول',form('/manage/finance',select_box('op',['limit'=>'تعیین سقف اعتبار','deposit'=>'واریز تأییدشده به کیف پول']).input('id','شناسه مشتری','','number').input('amount','ریال','','number').input('reference','شماره رسید واریز','','text',''),'ثبت'));
     $s.=card('ثبت سند دستی پس از تطبیق با بانک • این فرم پول منتقل نمی‌کند',form('/manage/finance',select_box('op',['paid'=>'وصول یا تسویه بدهی','refund'=>'ثبت بازپرداخت انجام‌شده']).input('id','شماره سفارش','','number').input('amount','مبلغ دقیق به ریال','','number').input('cost','هزینه واقعی حمل','','number','').input('reference','شماره سند یکتا'),'ثبت سند'));
+    $s.=card('هزینه جانبی',form('/manage/finance',op('expense').input('reference','شماره سند و شرح').input('amount','ریال','','number'),'ثبت هزینه'));
     $s.=card('کد تخفیف',form('/manage/finance',op('coupon').input('code','کد').input('percent','درصد',1,'number').input('remaining','تعداد مصرف',1,'number').input('expires','آخرین روز','','date'),'ایجاد'));
     $s.=report('پرداخت‌ها',['سفارش','سرویس','مرجع','مبلغ','وضعیت'],sql('SELECT order_id,provider,provider_reference,amount,status FROM payment_transactions ORDER BY id DESC LIMIT 100'));
     $s.=report('مغایرت مبلغ پرداخت با سفارش',['سفارش','مبلغ','پرداخت ثبت‌شده'],sql("SELECT o.id,o.total,coalesce(sum(t.amount),0) FROM orders o LEFT JOIN payment_transactions t ON t.order_id=o.id AND t.status='paid' WHERE o.payment_status='paid' AND o.payment_method<>'wallet' GROUP BY o.id HAVING o.total<>coalesce(sum(t.amount),0)"));

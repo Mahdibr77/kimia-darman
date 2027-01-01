@@ -15,7 +15,9 @@ ini_set('session.use_strict_mode','1');
 ini_set('session.cookie_httponly','1');
 ini_set('session.cookie_samesite','Strict');
 if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) ini_set('session.cookie_secure','1');
-session_start();
+// Do not replace an existing Strict session cookie during a cross-site payment return.
+if(parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH)!=='/payment-return') session_start();
+else $_SESSION=[];
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('X-Frame-Options: DENY');
@@ -103,11 +105,12 @@ if ($path==='/management/login' && $method==='GET') {
 }
 if ($path==='/management/login' && $method==='POST') {
  check_csrf();
- throttle('admin:'.strtolower(post_text('username')),12);
- $username=trim(post_text('username')); $password=post_text('password');
+ $username=field('username',80);
+ throttle('admin:'.strtolower($username),12); $password=post_text('password');
  $q=$db->prepare('SELECT id,password_hash,role,is_active FROM admin_users WHERE username=? LIMIT 1');$q->execute([$username]);$admin=$q->fetch();
  if($admin && $admin['is_active'] && password_verify($password,(string)$admin['password_hash'])){
    admin_second_factor($admin);
+   sql('DELETE FROM attempts WHERE bucket=?',[hash('sha256','admin:'.strtolower($username))]);
    register_device('admin',(int)$admin['id']);$_SESSION['admin']=true;$_SESSION['admin_id']=(int)$admin['id'];$_SESSION['admin_role']=$admin['role'];
    $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$admin['id'],'login','ورود موفق']);
    header('Location: /management');exit;
@@ -163,7 +166,7 @@ if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===t
  panel('پنل مدیریت',$body);
 }
 if ($path==='/admin/login') { header('Location: /management/login', true, 302); exit; }
-if ($path==='/admin/logout' || $path==='/management/logout') { if(isset($_SESSION['admin_id'])){$log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$_SESSION['admin_id'],'logout','خروج']);} if(isset($_SESSION['admin_device'])) sql('DELETE FROM devices WHERE token=?',[$_SESSION['admin_device']]);$_SESSION=[]; if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);} session_destroy();header('Location: /management/login');exit;}
+if ($path==='/admin/logout' || $path==='/management/logout') { if(isset($_SESSION['admin_id'])){$log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([(int)$_SESSION['admin_id'],'logout','خروج']);} logout_devices(); if(ini_get('session.use_cookies')){$p=session_get_cookie_params();setcookie(session_name(),'',time()-42000,$p['path'],$p['domain'],$p['secure'],$p['httponly']);} session_destroy();header('Location: /management/login');exit;}
 if ($path==='/admin/category' && $method==='POST') {
  check_csrf(); if(($_SESSION['admin']??false)!==true){http_response_code(403);page('دسترسی غیرمجاز','');}
  $name=trim((string)($_POST['name']??''));$slug=strtolower(trim((string)($_POST['slug']??'')));$parent=($_POST['parent_id']??'')!==''?(int)$_POST['parent_id']:null;

@@ -56,6 +56,7 @@ function checkout(): never {
     $method=post_text('payment')?:'manual';
     if(!isset(SHIPPING[$carrier]) || !in_array($method,['wallet','credit','manual'],true)) fail();
     if(empty($_SESSION['cart'])) fail('سبد خالی است.');
+    if(post_text('preview')!=='1') throttle('checkout:'.($_SESSION['customer_id']??$phone),20);
     db()->beginTransaction();
     $c=isset($_SESSION['customer_id']) ? row('SELECT * FROM customers WHERE id=? AND is_active FOR UPDATE',[$_SESSION['customer_id']]):[];
     $cid=$c['id']??null;
@@ -115,7 +116,14 @@ function checkout(): never {
     if($cid) sql("UPDATE customers SET cart='{}',cart_time=NULL WHERE id=?",[$cid]);
     db()->commit();
     unset($_SESSION['cart']);
-    page('درخواست ثبت شد',card("سفارش شماره $id",number_format($total).' ریال'.(!$rate?' • کرایه پس از هماهنگی مشخص می‌شود.':'').($method==='manual'?' • پرداخت آنلاین انجام نشده است.':'')));
+    $invoice=$cid?'<p><a href="/invoice?id='.$id.'">مشاهده صورتحساب و وضعیت پرداخت</a></p>':'';
+    page('درخواست ثبت شد',$invoice.card("سفارش شماره $id",number_format($total).' ریال'.(!$rate?' • کرایه پس از هماهنگی مشخص می‌شود.':'').($method==='manual'?' • پرداخت آنلاین انجام نشده است.':'')));
+}
+// Call inside the same transaction as payment or fulfilment, in either order.
+function award_points(int $id): void {
+    $r=row("UPDATE orders SET reward=total/1000000 WHERE id=? AND customer_id IS NOT NULL AND status='completed'
+        AND payment_status='paid' AND reward=0 AND total>=1000000 RETURNING customer_id,reward",[$id]);
+    if($r) sql('UPDATE customers SET points=points+? WHERE id=?',[$r['reward'],$r['customer_id']]);
 }
 function order_state(int $id,string $status): void {
     if(!isset(STATES[$status])) fail();
@@ -124,6 +132,8 @@ function order_state(int $id,string $status): void {
     if(!$o || in_array($o['status'],['completed','cancelled'],true)) fail('وضعیت نهایی قابل تغییر نیست.',409);
     $cid=$o['customer_id'];
     if($cid) sql('SELECT id FROM customers WHERE id=? FOR UPDATE',[$cid]);
+    if($o['status']==='shipped' && $status!=='completed') fail('سفارش ارسال‌شده فقط قابل تکمیل است.',409);
+    if($status==='cancelled' && val("SELECT id FROM dispatch WHERE order_id=? AND kind IN ('post','tipax') AND state IN ('new','sent')",[$id])) fail('مرسوله به سرویس حمل ارجاع شده است.',409);
     if($status==='cancelled' && val("SELECT id FROM payment_transactions WHERE order_id=? AND status='pending'",[$id])) fail('ابتدا رسید پرداخت را بررسی کنید.',409);
     if($status==='cancelled' && $o['reserved']){
         if($o['status']==='shipped' || ($o['payment_status']==='paid' && $o['payment_method']!=='wallet')) fail('ابتدا مرجوعی یا بازپرداخت را بررسی کنید.',409);
@@ -141,12 +151,8 @@ function order_state(int $id,string $status): void {
             sql("INSERT INTO ledger(customer_id,order_id,kind,amount,reference) VALUES(?,?,'cancel',?,?)",[$cid,$id,-$o['total'],"cancel:$id"]);
         sql('UPDATE orders SET reserved=false WHERE id=?',[$id]);
     }
-    if($status==='completed' && $cid && $o['payment_status']==='paid'){
-        $reward=intdiv($o['total'],1000000);
-        sql('UPDATE customers SET points=points+? WHERE id=?',[$reward,$cid]);
-        sql('UPDATE orders SET reward=? WHERE id=?',[$reward,$id]);
-    }
     sql('UPDATE orders SET status=?,updated_at=now() WHERE id=?',[$status,$id]);
+    award_points($id);
     if(service_ready('sms') && getenv('KIMIA_SEND_STATUS')==='1' && $status!==$o['status'])
         sql("INSERT INTO dispatch(kind,order_id) VALUES('sms',?)",[$id]);
     if($cid) notice($cid,"سفارش $id • ".STATES[$status]);

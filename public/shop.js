@@ -1,9 +1,10 @@
 const root = document.documentElement;
-const saved = localStorage.getItem('kimia-theme');
+let saved;
+try { saved = localStorage.getItem('kimia-theme'); } catch {}
 if (saved) root.dataset.theme = saved;
 document.getElementById('theme')?.addEventListener('click', () => {
   root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('kimia-theme', root.dataset.theme);
+  try { localStorage.setItem('kimia-theme', root.dataset.theme); } catch {}
 });
 if (document.querySelector('[data-refresh]')) {
   setInterval(() => {

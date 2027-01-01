@@ -70,7 +70,7 @@ CREATE UNIQUE INDEX one_job ON jobs(kind) WHERE state IN ('queued','running');
 CREATE TABLE imports(provider text,remote_id text,items jsonb NOT NULL,created_at timestamptz DEFAULT now(), PRIMARY KEY(provider,remote_id));
 CREATE TABLE dispatch(id bigserial PRIMARY KEY,kind text,order_id bigint REFERENCES orders, state text DEFAULT 'new',created_at timestamptz DEFAULT now());
 CREATE UNIQUE INDEX one_shipment ON dispatch(order_id) WHERE kind IN ('post','tipax') AND state IN ('new','sent');
-CREATE TABLE drafts(id bigserial PRIMARY KEY,product_id bigint REFERENCES products,body text,created_at timestamptz DEFAULT now());
+CREATE TABLE drafts(id bigserial PRIMARY KEY,product_id bigint REFERENCES products,body text,title text DEFAULT '',description text DEFAULT '',created_at timestamptz DEFAULT now());
 CREATE VIEW catalog AS SELECT p.*, p.stock - COALESCE((SELECT sum(quantity) FROM lots WHERE product_id=p.id AND expires<CURRENT_DATE),0) AS available,
  EXISTS(SELECT FROM files WHERE kind='image' AND owner_id=p.id) AS picture FROM products p;
 INSERT INTO site_settings(setting_key,setting_value) VALUES ('commerce_schema','1');

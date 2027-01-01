@@ -73,6 +73,7 @@ function require_customer(): int {
     return (int)$c['id'];
 }
 function register_device(string $type,int $id): void {
+    if(isset($_SESSION[$type.'_device'])) sql('DELETE FROM devices WHERE token=?',[$_SESSION[$type.'_device']]);
     session_regenerate_id(true);
     $_SESSION['csrf']=bin2hex(random_bytes(32));
     $token=bin2hex(random_bytes(32));
@@ -81,6 +82,12 @@ function register_device(string $type,int $id): void {
 }
 function revoke_devices(string $type,int $id): void {
     sql("DELETE FROM devices WHERE {$type}_id=?",[$id]);
+}
+function logout_devices(): void {
+    foreach(['customer','admin'] as $type){
+        if(isset($_SESSION[$type.'_device'])) sql('DELETE FROM devices WHERE token=?',[$_SESSION[$type.'_device']]);
+    }
+    $_SESSION=[];
 }
 function verify_devices(): void {
     foreach(['customer','admin'] as $t){
@@ -92,7 +99,7 @@ function verify_devices(): void {
             if(!$role) $valid=false;
             else $_SESSION['admin_role']=$role;
         } elseif(!customer()) $valid=false;
-        if(!$valid){ $_SESSION=[];session_regenerate_id(true);go($t==='admin'?'/management':'/account'); }
+        if(!$valid){ logout_devices();session_regenerate_id(true);go($t==='admin'?'/management':'/account'); }
     }
 }
 function throttle(string $key,int $max=8): void {

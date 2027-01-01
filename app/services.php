@@ -99,17 +99,32 @@ function content_page(string $method): never {
 function services_page(string $method): never {
     if($method==='POST'){
         $op=field('op');
-        if($op==='draft'){
+        if($op==='analysis'){
+            if(!service_ready('ai')) fail('اتصال دستیار تنظیم نشده است.');
+            $summary=[
+                'action'=>'analysis','locale'=>'fa','currency'=>'IRR',
+                'days'=>sql("SELECT created_at::date AS day,count(*) AS orders,sum(total) AS revenue,sum(total-goods_cost-shipping_cost) AS margin
+                    FROM orders WHERE created_at>=CURRENT_DATE-30 AND payment_status='paid' AND status<>'cancelled' GROUP BY 1 ORDER BY 1")->fetchAll(),
+                'products'=>sql("WITH sales AS (SELECT (item->>'id')::bigint AS pid,sum((item->>'qty')::int) AS sold FROM orders o
+                    CROSS JOIN LATERAL jsonb_array_elements(o.items) item WHERE o.created_at>=CURRENT_DATE-30 AND payment_status='paid' AND status<>'cancelled' GROUP BY 1)
+                    SELECT id,available,reorder_at,coalesce(sold,0) AS sold FROM catalog LEFT JOIN sales ON pid=id WHERE active ORDER BY available LIMIT 100")->fetchAll(),
+                'failures'=>sql("SELECT kind,count(*) AS errors FROM jobs WHERE state='failed' AND created_at>=CURRENT_DATE-30 GROUP BY kind")->fetchAll()
+            ];
+            try{$answer=adapter('ai',$summary);}catch(Throwable){fail('پاسخ دستیار دریافت نشد.',503);}
+            if(!is_string($answer['text']??null) || strlen($answer['text'])>20000) fail('پاسخ نامعتبر است.',502);
+            save_setting('ai_analysis',date('Y-m-d H:i').' • '.$answer['text']);
+        }elseif($op==='draft'){
             $id=num('id',1);$p=row('SELECT name,category,unit,description FROM products WHERE id=?',[$id]);
             if(!$p || !service_ready('ai')) fail('اتصال دستیار تنظیم نشده است.');
-            $res=adapter('ai',['action'=>'draft','product'=>$p,'locale'=>'fa']);
+            try{$res=adapter('ai',['action'=>'draft','product'=>$p,'locale'=>'fa']);}catch(Throwable){fail('پاسخ دستیار دریافت نشد.',503);}
             if(!is_string($res['text']??null) || strlen($res['text'])>12000) fail();
-            sql('INSERT INTO drafts(product_id,body) VALUES(?,?)',[$id,$res['text']]);
+            sql('INSERT INTO drafts(product_id,body,title,description) VALUES(?,?,?,?)',[$id,$res['text'],(string)($res['title']??''),(string)($res['description']??'')]);
         }elseif($op==='approve'){
             db()->beginTransaction();
             $pid=val('DELETE FROM drafts WHERE id=? RETURNING product_id',[num('id',1)]);
             if(!$pid) fail();
-            sql('UPDATE products SET description=? WHERE id=?',[field('text',12000),$pid]);
+            sql("UPDATE products SET description=?,seo_title=COALESCE(NULLIF(?,''),seo_title),seo_description=COALESCE(NULLIF(?,''),seo_description) WHERE id=?",
+                [field('text',12000),field('title',150,false),field('summary',500,false),$pid]);
             db()->commit();
         }elseif($op==='sync'){
             $name=field('provider');
@@ -128,7 +143,10 @@ function services_page(string $method): never {
         $s.=card($label,$detail);
     }
     if(service_ready('ai')) $s.=card('دستیار پیش‌نویس',form('/manage/services',op('draft').select_box('id',products_list()),'پیشنهاد توضیح محصول'));
+    if(service_ready('ai')) $s.=card('تحلیل فروش، کمبود کالا و خطاهای عملیات',
+        '<p>با انتخاب این دکمه آمار ۳۰ روزه فروش، شناسه و موجودی کالا و تعداد خطاها به سرویس دستیار ارسال می‌شود.</p>'.
+        form('/manage/services',op('analysis'),'تحلیل آمار').nl2br(e(setting('ai_analysis'))));
     foreach(sql('SELECT d.*,p.name FROM drafts d JOIN products p ON p.id=d.product_id') as $d)
-        $s.=card('بازبینی • '.$d['name'],form('/manage/services',op('approve').'<textarea name="text">'.e($d['body']).'</textarea>','تأیید و انتشار',$d['id']));
+        $s.=card('بازبینی • '.$d['name'],form('/manage/services',op('approve').input('title','عنوان پیشنهادی سئو',$d['title'],'text','').input('summary','توضیح پیشنهادی سئو',$d['description'],'text','').'<textarea name="text">'.e($d['body']).'</textarea>','تأیید و انتشار',$d['id']));
     panel('سرویس‌های خارجی و دستیار',$s);
 }

@@ -21,7 +21,7 @@ update_kimia() {
   done
   echo 'Creating pre-update backup'
   bash scripts/backup.sh
-  local files=(app public database docker scripts tests docs Caddyfile Dockerfile docker-compose.yml README.md .env.example)
+  local files=(app public database docker scripts tests docs Caddyfile Dockerfile docker-compose.yml README.md .env.example .dockerignore)
   cp -a .env "${files[@]}" "$tmp/old/"
   apply_source() {
     local source=$1
