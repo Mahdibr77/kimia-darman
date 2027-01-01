@@ -87,9 +87,9 @@ if ($path==='/management/setup' && $method==='POST') {
  try{
    $db->query("SELECT pg_advisory_xact_lock(734821)");
    if((int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn()>0) throw new RuntimeException('مدیر قبلاً ایجاد شده است.');
-   $q=$db->prepare("INSERT INTO admin_users(username,password_hash,role) VALUES(?,?,'superadmin')");
-   $q->execute([$username,password_hash($password,PASSWORD_ARGON2ID)]);
-   $id=(int)$db->lastInsertId();
+   $q=$db->prepare("INSERT INTO admin_users(username,password_hash,role) VALUES(?,?,'superadmin') RETURNING id");
+   $q->execute([$username,password_hash($password,PASSWORD_DEFAULT)]);
+   $id=(int)$q->fetchColumn();
    $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([$id,'initial_setup','ساخت مدیر اصلی']);
    $db->commit();
  }catch(Throwable $e){$db->rollBack();http_response_code(409);page('راه‌اندازی انجام نشد','<section class="card">مدیر اصلی ساخته نشد؛ وضعیت را بررسی کنید.</section>');}
