@@ -70,6 +70,32 @@ if ($path==='/checkout' && $method==='POST') {
  unset($_SESSION['cart']); page('درخواست ثبت شد','<section class="card">درخواست سفارش ثبت شد. پرداخت آنلاین هنوز فعال نشده است؛ تیم فروش برای هماهنگی با شما تماس می‌گیرد.</section>');
 }
 if ($path==='/admin') { header('Location: /management', true, 302); exit; }
+if ($path==='/management/setup' && $method==='GET') {
+ $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
+ if($count>0){header('Location: /management/login');exit;}
+ $body='<section class="card" style="max-width:520px;margin:35px auto"><h2>راه‌اندازی اولیه مدیر اصلی</h2><p>این مرحله فقط یک‌بار انجام می‌شود. کلید راه‌اندازی را از خروجی نصب سرور وارد کنید.</p><form method="post" action="/management/setup">'.csrf().'<label>کلید راه‌اندازی</label><input name="setup_token" type="password" autocomplete="off" required><label>نام کاربری مدیر اصلی</label><input name="username" required minlength="4" maxlength="80" pattern="[A-Za-z0-9._-]+"><label>گذرواژه مدیر اصلی</label><input id="admin-password" name="password" type="password" required minlength="14" autocomplete="new-password"><button type="button" onclick="const a=new Uint8Array(24);crypto.getRandomValues(a);document.getElementById(\'admin-password\').value=Array.from(a,x=>x.toString(16).padStart(2,\'0\')).join(\'\');document.getElementById(\'admin-password\').type=\'text\';">تولید خودکار رمز قوی</button><p><small>رمز حداقل ۱۴ نویسه؛ پس از تولید، آن را در مدیر رمزعبور امن ذخیره کنید.</small></p><button type="submit">ساخت مدیر اصلی و قفل‌کردن ثبت‌نام اولیه</button></form></section>';
+ page('راه‌اندازی مدیر اصلی',$body);
+}
+if ($path==='/management/setup' && $method==='POST') {
+ check_csrf();
+ $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn();
+ $token=(string)($_POST['setup_token']??'');$expected=(string)(getenv('ADMIN_SETUP_TOKEN')?:'');
+ $username=trim((string)($_POST['username']??''));$password=(string)($_POST['password']??'');
+ if($count>0 || $expected==='' || !hash_equals($expected,$token)) {http_response_code(403);page('راه‌اندازی مجاز نیست','<section class="card">کلید راه‌اندازی نامعتبر است یا مدیر قبلاً ساخته شده است.</section>');}
+ if(!preg_match('/^[A-Za-z0-9._-]{4,80}$/',$username)||strlen($password)<14) page('اطلاعات نامعتبر','<section class="card">نام کاربری باید حداقل ۴ نویسه و رمز عبور حداقل ۱۴ نویسه باشد.</section>');
+ $db->beginTransaction();
+ try{
+   $db->query("SELECT pg_advisory_xact_lock(734821)");
+   if((int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn()>0) throw new RuntimeException('مدیر قبلاً ایجاد شده است.');
+   $q=$db->prepare("INSERT INTO admin_users(username,password_hash,role) VALUES(?,?,'superadmin')");
+   $q->execute([$username,password_hash($password,PASSWORD_ARGON2ID)]);
+   $id=(int)$db->lastInsertId();
+   $log=$db->prepare('INSERT INTO admin_audit_log(admin_id,action,detail) VALUES(?,?,?)');$log->execute([$id,'initial_setup','ساخت مدیر اصلی']);
+   $db->commit();
+ }catch(Throwable $e){$db->rollBack();http_response_code(409);page('راه‌اندازی انجام نشد','<section class="card">مدیر اصلی ساخته نشد؛ وضعیت را بررسی کنید.</section>');}
+ session_regenerate_id(true);$_SESSION['admin']=true;$_SESSION['admin_id']=$id;$_SESSION['admin_role']='superadmin';
+ page('مدیر اصلی ساخته شد','<section class="card"><h2>راه‌اندازی با موفقیت انجام شد</h2><p>اکنون حساب مدیر اصلی فعال است. کلید راه‌اندازی دیگر قابل استفاده نیست.</p><a class="btn" href="/management">ورود به مدیریت</a></section>');
+}
 if ($path==='/management/login' && $method==='GET') {
  $body='<section class="card" style="max-width:440px;margin:40px auto"><h2>ورود امن مدیریت</h2><p><small>این بخش فقط برای مدیران مجاز است.</small></p><form method="post" action="/management/login">'.csrf().'<label>نام کاربری</label><input name="username" autocomplete="username" required maxlength="80"><label>گذرواژه</label><input name="password" type="password" autocomplete="current-password" required><button>ورود به مدیریت</button></form></section>';
  page('ورود مدیریت',$body);
@@ -87,8 +113,8 @@ if ($path==='/management/login' && $method==='POST') {
  http_response_code(401);
  page('ورود ناموفق','<section class="card">نام کاربری یا گذرواژه صحیح نیست.</section><p><a href="/management/login">تلاش دوباره</a></p>');
 }
-if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { header('Location: /management/login'); exit; }
-if ($path==='/management' && $method==='GET') {
+if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)!==true)) { $count=(int)$db->query('SELECT COUNT(*) FROM admin_users')->fetchColumn(); header('Location: '.($count===0?'/management/setup':'/management/login')); exit; }
+if ($path==='/management' && $method==='GET' && (($_SESSION['admin']??false)===true)) {
  $body='<section class="card"><h2>ورود مدیر</h2><form method="post" action="/admin/login">'.csrf().'<input name="password" type="password" required placeholder="رمز مدیریت"><button>ورود</button></form><small>رمز مدیریت از تنظیمات امن سرور خوانده می‌شود.</small></section>';
  if(($_SESSION['admin']??false)===true){
    $stats=$db->query("SELECT (SELECT COUNT(*) FROM products) AS products,(SELECT COUNT(*) FROM products WHERE active=true) AS active_products,(SELECT COUNT(*) FROM orders) AS orders,(SELECT COUNT(*) FROM orders WHERE status='pending') AS pending_orders,(SELECT COALESCE(SUM(total),0) FROM orders WHERE payment_status='paid') AS paid_total")->fetch();
