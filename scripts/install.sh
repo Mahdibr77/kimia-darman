@@ -86,7 +86,7 @@ BALE_URL=
 EOF
   echo
   echo "IMPORTANT — save this one-time admin password securely:"
-  echo "Admin password: $ADMIN_PASSWORD"
+  echo "Admin username: admin"\n  echo "Admin password: $ADMIN_PASSWORD"
   echo
 fi
 
